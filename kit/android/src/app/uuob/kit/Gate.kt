@@ -69,8 +69,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Who the app is, for UUOB and for its connect screen. `noun`: what the app
- * keeps, as in "your photos". `updateFeed`/`updateKey`: where the app's own
- * updates are published and the key they are signed with (empty: none).
+ * keeps, as in "your photos". On Android the app is updated by F-Droid (or
+ * from the download page), never by itself.
  */
 data class AppInfo(
   val id: String,
@@ -79,8 +79,6 @@ data class AppInfo(
   val icon: ImageVector,
   val color: Color,
   val version: String,
-  val updateFeed: String = "",
-  val updateKey: String = "",
 )
 
 private enum class Step { Checking, Unreachable, Connect, Waiting, Ready }
@@ -94,7 +92,7 @@ private fun codeOk(code: String) = code.split(Regex("[^a-zA-Z0-9]+")).count { it
  * another device; found → Connect, and the user taps Allow in UUOB.
  */
 @Composable
-fun Gate(updater: Updater, content: @Composable () -> Unit) {
+fun Gate(content: @Composable () -> Unit) {
   val app = Uuob.app
   val client = Uuob.client
   val ctx = LocalContext.current
@@ -179,10 +177,9 @@ fun Gate(updater: Updater, content: @Composable () -> Unit) {
       if ((step == Step.Unreachable || offline) && !busy) check()
     }
   }
-  // Back in front: a frozen stream starts afresh, and maybe there is an update.
+  // Back in front: a frozen stream starts afresh.
   LifecycleResumeEffect(Unit) {
     client.resume()
-    updater.check()
     onPauseOrDispose {}
   }
 
@@ -208,7 +205,6 @@ fun Gate(updater: Updater, content: @Composable () -> Unit) {
       Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Row(Modifier.align(Alignment.End)) { UpdateButton(updater) }
       AppAndUuob(app, busy = step == Step.Waiting)
       Spacer(Modifier.height(28.dp))
       val codeForm: @Composable () -> Unit = {

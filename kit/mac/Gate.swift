@@ -97,6 +97,36 @@ private func codeOk(_ code: String) -> Bool {
 }
 
 /// The app until it is connected to UUOB, then `content`.
+/// In the Dock and ⌘Tab only while the app has a window open, as UUOB does
+/// (and Mail or Music in the menu bar): closing the last window leaves the app
+/// running in the background (its alerts, its sync) without an icon, and
+/// opening it again (Finder, Spotlight, Launchpad) brings a window and the icon back.
+@MainActor
+enum DockPresence {
+    private static var following = false
+
+    static func follow() {
+        guard !following else { return }
+        following = true
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+            let closing = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                guard closing?.canBecomeMain == true else { return } // a sheet, a popover, a menu
+                let open = NSApp.windows.contains { $0 !== closing && $0.isVisible && $0.canBecomeMain }
+                if !open { NSApp.setActivationPolicy(.accessory) }
+            }
+        }
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard NSApp.activationPolicy() != .regular else { return }
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+}
+
 struct Gate<Content: View>: View {
     let uuob: Uuob
     @Bindable var updater: Updater
@@ -124,6 +154,7 @@ struct Gate<Content: View>: View {
             }
         }
         .task {
+            DockPresence.follow()
             if uuob.client.hasToken() { step = .ready }
             updater.check()
             Task { for await e in uuob.events() { handle(e) } }
