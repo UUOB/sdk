@@ -97,13 +97,53 @@ pub fn style() {
     }
     base.load_from_string(&format!("{}{colors}{}{}", css_text(), WEB_CSS, scaffold::CSS));
     gtk::style_context_add_provider_for_display(&display, &base, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    // The palette follows light and dark mode.
+    // The palette follows light and dark mode, and the look the user chose.
     let palette = gtk::CssProvider::new();
     gtk::style_context_add_provider_for_display(&display, &palette, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    let manager = adw::StyleManager::default();
-    let apply = move |m: &adw::StyleManager| palette.load_from_string(if m.is_dark() { DARK } else { LIGHT });
-    apply(&manager);
-    manager.connect_dark_notify(apply);
+    PALETTE.with(|p| *p.borrow_mut() = Some(palette));
+    adw::StyleManager::default().connect_dark_notify(|_| load_palette());
+    set_appearance(&APPEARANCE.with(|a| a.borrow().clone()));
+}
+
+thread_local! {
+    static PALETTE: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
+    static APPEARANCE: std::cell::RefCell<String> = std::cell::RefCell::new("system".into());
+}
+
+fn load_palette() {
+    let dark = adw::StyleManager::default().is_dark();
+    let oled = APPEARANCE.with(|a| *a.borrow() == "oled");
+    PALETTE.with(|p| {
+        if let Some(p) = &*p.borrow() {
+            p.load_from_string(if !dark { LIGHT } else if oled { OLED } else { DARK });
+        }
+    });
+}
+
+/// How the apps look, as the user chose in Settings (kept in UUOB, for this
+/// device): "system" (light or dark as the desktop is), "light", "dark" (a
+/// soft dark grey) or "oled" (dark on true black). `UUOB_APPEARANCE` in the
+/// environment wins (for screenshots).
+pub fn set_appearance(choice: &str) {
+    let env = std::env::var("UUOB_APPEARANCE").ok();
+    let c = env.as_deref().unwrap_or(choice);
+    let c = if ["system", "light", "dark", "oled"].contains(&c) { c } else { "system" };
+    APPEARANCE.with(|a| *a.borrow_mut() = c.to_string());
+    // Before style() there is no display yet: style() applies it.
+    if PALETTE.with(|p| p.borrow().is_none()) {
+        return;
+    }
+    adw::StyleManager::default().set_color_scheme(match c {
+        "light" => adw::ColorScheme::ForceLight,
+        "dark" | "oled" => adw::ColorScheme::ForceDark,
+        _ => adw::ColorScheme::Default,
+    });
+    load_palette();
+}
+
+/// The look chosen with `set_appearance`.
+pub fn appearance() -> String {
+    APPEARANCE.with(|a| a.borrow().clone())
 }
 
 const LIGHT: &str = "
@@ -120,17 +160,33 @@ const LIGHT: &str = "
 @define-color uuob_accent #007aff;
 ";
 
+// Dark: a soft grey, and text a little less bright, so it is gentler on the eyes.
 const DARK: &str = "
-@define-color window_bg_color #0b0b0d; @define-color window_fg_color #f5f5f7;
-@define-color view_bg_color #161618; @define-color view_fg_color #f5f5f7;
-@define-color card_bg_color #1c1c1f; @define-color headerbar_bg_color #0b0b0d; @define-color headerbar_fg_color #f5f5f7;
-@define-color sidebar_bg_color #161618; @define-color sidebar_fg_color #f5f5f7;
-@define-color popover_bg_color #26262a; @define-color dialog_bg_color #161618;
+@define-color window_bg_color #1c1c1e; @define-color window_fg_color #e8e8eb;
+@define-color view_bg_color #252528; @define-color view_fg_color #e8e8eb;
+@define-color card_bg_color #2b2b2e; @define-color headerbar_bg_color #1c1c1e; @define-color headerbar_fg_color #e8e8eb;
+@define-color sidebar_bg_color #252528; @define-color sidebar_fg_color #e8e8eb;
+@define-color popover_bg_color #36363a; @define-color dialog_bg_color #252528;
 @define-color accent_bg_color #0a84ff; @define-color accent_color #0a84ff; @define-color accent_fg_color #ffffff;
 @define-color destructive_bg_color #ff453a; @define-color destructive_color #ff453a; @define-color success_color #30d158; @define-color error_color #ff453a;
 @define-color uuob_blue #0a84ff; @define-color uuob_red #ff453a; @define-color uuob_orange #ff9f0a; @define-color uuob_yellow #ffd60a; @define-color uuob_green #30d158; @define-color uuob_teal #40c8e0; @define-color uuob_purple #bf5af2; @define-color uuob_pink #ff375f;
-@define-color uuob_surface2 #26262a; @define-color uuob_line rgba(255,255,255,0.08); @define-color uuob_text2 rgba(245,245,247,0.62); @define-color uuob_text3 rgba(245,245,247,0.38);
-@define-color uuob_rail #141416;
+@define-color uuob_surface2 #36363a; @define-color uuob_line rgba(255,255,255,0.08); @define-color uuob_text2 rgba(232,232,235,0.62); @define-color uuob_text3 rgba(232,232,235,0.4);
+@define-color uuob_rail #212124;
+@define-color uuob_accent #0a84ff;
+";
+
+// OLED: true black, with near-black cards.
+const OLED: &str = "
+@define-color window_bg_color #000000; @define-color window_fg_color #f5f5f7;
+@define-color view_bg_color #0c0c0e; @define-color view_fg_color #f5f5f7;
+@define-color card_bg_color #111113; @define-color headerbar_bg_color #000000; @define-color headerbar_fg_color #f5f5f7;
+@define-color sidebar_bg_color #0c0c0e; @define-color sidebar_fg_color #f5f5f7;
+@define-color popover_bg_color #1a1a1d; @define-color dialog_bg_color #0c0c0e;
+@define-color accent_bg_color #0a84ff; @define-color accent_color #0a84ff; @define-color accent_fg_color #ffffff;
+@define-color destructive_bg_color #ff453a; @define-color destructive_color #ff453a; @define-color success_color #30d158; @define-color error_color #ff453a;
+@define-color uuob_blue #0a84ff; @define-color uuob_red #ff453a; @define-color uuob_orange #ff9f0a; @define-color uuob_yellow #ffd60a; @define-color uuob_green #30d158; @define-color uuob_teal #40c8e0; @define-color uuob_purple #bf5af2; @define-color uuob_pink #ff375f;
+@define-color uuob_surface2 #1a1a1d; @define-color uuob_line rgba(255,255,255,0.08); @define-color uuob_text2 rgba(245,245,247,0.62); @define-color uuob_text3 rgba(245,245,247,0.4);
+@define-color uuob_rail #050506;
 @define-color uuob_accent #0a84ff;
 ";
 

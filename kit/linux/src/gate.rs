@@ -69,6 +69,12 @@ impl Gate {
             on_ready: Box::new(on_ready),
         }));
         gate.render();
+        // How the apps look on this device: as last known, then UUOB's.
+        follow_appearance(&gate.0.client.cached_settings());
+        {
+            let client = gate.0.client.clone();
+            glib::spawn_future_local(async move { follow_appearance(&client.settings().await) });
+        }
         // Changes of state from the SDK.
         let weak = Rc::downgrade(&gate.0);
         let mut events = gate.0.client.subscribe();
@@ -87,7 +93,12 @@ impl Gate {
                         g.0.asking.set(a);
                         g.render_note();
                     }
-                    _ => {}
+                    Event::Settings(s) => follow_appearance(&s),
+                    // Another app on this device may have changed the look.
+                    Event::Changed(_) => {
+                        let client = g.0.client.clone();
+                        glib::spawn_future_local(async move { follow_appearance(&client.settings().await) });
+                    }
                 }
             }
         });
@@ -354,6 +365,15 @@ pub fn update_button(feed: &'static str, version: String) -> gtk::Button {
 
 // ---- Settings (ui/Settings.svelte) -------------------------------------------
 
+/// Applies the look in UUOB's settings, if this UUOB keeps one.
+fn follow_appearance(settings: &serde_json::Value) {
+    if let Some(a) = settings["appearance"].as_str() {
+        if a != appearance() {
+            set_appearance(a);
+        }
+    }
+}
+
 /// Whether the user writes times as 2:30 PM (a setting for all apps, kept in UUOB).
 pub fn hour12(client: &Client) -> bool {
     client.cached_settings()["hour12"] == serde_json::json!(true)
@@ -400,6 +420,16 @@ pub fn settings_dialog(info: &AppInfo, client: &Client, week: bool, groups: Vec<
     if week {
         let s = set.clone();
         all_rows.push(icon_setting_row(Some("calendar"), "Week starts", &segmented(&["Monday", "Sunday"], sunday_first(client) as usize, move |i| s(serde_json::json!({ "sunday_first": i == 1 })))).upcast());
+    }
+    // This computer's look, for all its apps: OLED is dark on true black.
+    if client.cached_settings()["appearance"].is_string() {
+        const LOOKS: [&str; 4] = ["system", "light", "dark", "oled"];
+        let s = set.clone();
+        let at = LOOKS.iter().position(|l| *l == appearance()).unwrap_or(0);
+        all_rows.push(icon_setting_row(Some("sun"), "Look", &segmented(&["Auto", "Light", "Dark", "OLED"], at, move |i| {
+            set_appearance(LOOKS[i]);
+            s(serde_json::json!({ "appearance": LOOKS[i] }));
+        })).upcast());
     }
     col.append(&group_box(&group("All your apps", "", all_rows)));
     for g in &groups {

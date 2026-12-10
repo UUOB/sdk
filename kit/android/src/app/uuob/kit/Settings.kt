@@ -42,18 +42,27 @@ import org.json.JSONObject
 /**
  * The settings that belong to all of the user's apps (kept in UUOB, so a
  * change in one app reaches every app on every device): whether times are
- * written 14:30 or 2:30 PM, and whether weeks start on Sunday. Compose state,
- * so a screen that reads them follows a change at once.
+ * written 14:30 or 2:30 PM, and whether weeks start on Sunday. Also how the
+ * apps look on this device (light, dark, OLED or as the phone is), applied as
+ * soon as it is known. Compose state, so a screen that reads them follows a
+ * change at once.
  */
 object UuobSettings {
   var hour12 by mutableStateOf(false)
     private set
   var sundayFirst by mutableStateOf(false)
     private set
+  /** "system", "light", "dark" or "oled"; null while UUOB is too old to keep it. */
+  var appearance by mutableStateOf<String?>(null)
+    private set
 
   private fun apply(s: JSONObject) {
     hour12 = s.optBoolean("hour12", hour12)
     sundayFirst = s.optBoolean("sunday_first", sundayFirst)
+    if (s.has("appearance")) {
+      appearance = s.optString("appearance")
+      Appearance.apply(appearance!!)
+    }
   }
 
   /** Called by Uuob.init: what was seen last, then UUOB's, and again whenever something changes. */
@@ -95,12 +104,19 @@ fun SettingsSheet(onClose: () -> Unit, week: Boolean = false, content: @Composab
       IconBtn("close", onClose, size = 19.dp, description = "Close")
     }
     SettingsGroup("All your apps") {
-      SettingsRow("Time", icon = "clock", last = !week) {
+      val looks = listOf("system", "light", "dark", "oled")
+      SettingsRow("Time", icon = "clock", last = !week && UuobSettings.appearance == null) {
         Segmented(listOf("14:30", "2:30 PM"), if (UuobSettings.hour12) 1 else 0) { UuobSettings.set(JSONObject().put("hour12", it == 1)) }
       }
       if (week) {
-        SettingsRow("Week starts", icon = "calendar", last = true) {
+        SettingsRow("Week starts", icon = "calendar", last = UuobSettings.appearance == null) {
           Segmented(listOf("Monday", "Sunday"), if (UuobSettings.sundayFirst) 1 else 0) { UuobSettings.set(JSONObject().put("sunday_first", it == 1)) }
+        }
+      }
+      // This phone's look, for all its apps: OLED is dark on true black.
+      if (UuobSettings.appearance != null) {
+        SettingsRow("Look", icon = "sun", last = true) {
+          Segmented(listOf("Auto", "Light", "Dark", "OLED"), looks.indexOf(Appearance.choice).coerceAtLeast(0), compact = true) { UuobSettings.set(JSONObject().put("appearance", looks[it])) }
         }
       }
     }

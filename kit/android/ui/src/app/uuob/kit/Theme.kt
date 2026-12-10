@@ -15,6 +15,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,13 +28,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
+ * How the apps look, as the user chose in Settings (kept in UUOB, for this
+ * device): "system" (light or dark as the phone is), "light", "dark" (a soft
+ * dark grey) or "oled" (dark on true black). Compose state: AppTheme follows a
+ * change at once.
+ */
+object Appearance {
+  var choice by mutableStateOf("system")
+    private set
+
+  /** Applies a choice; anything else counts as "system". */
+  fun apply(choice: String) {
+    val c = if (choice in listOf("system", "light", "dark", "oled")) choice else "system"
+    if (c != this.choice) this.choice = c
+  }
+}
+
+/**
  * UUOB's design system (ui/tokens.css), the same in every app: calm greys,
  * white cards with a hairline, one blue accent, the calendar colours. It
- * follows the phone's light and dark mode, as the web version did.
+ * follows the phone's light and dark mode unless the user chose otherwise.
  */
 object Colors {
-  /** Set by AppTheme: the light and dark palettes differ a little, as in tokens.css. */
-  internal var dark = false
+  /** Set by AppTheme: the light and dark palettes differ a little, as in tokens.css. State, so what reads it follows a change of look. */
+  internal var dark by mutableStateOf(false)
+  /** Set by AppTheme: dark on true black (OLED) instead of soft grey. */
+  internal var oled by mutableStateOf(false)
   private val light = mapOf(
     "blue" to Color(0xFF007AFF), "red" to Color(0xFFFF3B30), "orange" to Color(0xFFFF9500), "yellow" to Color(0xFFFFCC00),
     "green" to Color(0xFF34C759), "teal" to Color(0xFF30B0C7), "purple" to Color(0xFFAF52DE), "pink" to Color(0xFFFF2D55),
@@ -53,7 +78,7 @@ object Tokens {
   /** `--line`: a card's hairline. */
   val line: Color @Composable get() = if (Colors.dark) Color(0x14FFFFFF) else Color(0x14000000)
   /** `--surface-2`: fields, the segmented control, secondary buttons. */
-  val surface2: Color @Composable get() = if (Colors.dark) Color(0xFF26262A) else Color(0xFFF0F0F3)
+  val surface2: Color @Composable get() = if (Colors.oled) Color(0xFF1A1A1D) else if (Colors.dark) Color(0xFF36363A) else Color(0xFFF0F0F3)
   /** `--accent-soft`. */
   val accentSoft: Color @Composable get() = MaterialTheme.colorScheme.primary.copy(alpha = if (Colors.dark) 0.16f else 0.12f)
   val text2: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
@@ -80,17 +105,42 @@ fun Accent(color: Color, content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppTheme(@Suppress("UNUSED_PARAMETER") accent: Color, content: @Composable () -> Unit) {
-  val dark = isSystemInDarkTheme()
+  val system = isSystemInDarkTheme()
+  val dark = when (Appearance.choice) { "light" -> false; "dark", "oled" -> true; else -> system }
+  val oled = dark && Appearance.choice == "oled"
   Colors.dark = dark
-  val colors = if (dark) {
+  Colors.oled = oled
+  // The status and navigation bar icons follow the chosen look, not only the phone's.
+  val view = LocalView.current
+  if (!view.isInEditMode) SideEffect {
+    var c = view.context
+    while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+    (c as? android.app.Activity)?.window?.let {
+      WindowCompat.getInsetsController(it, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+  }
+  val colors = if (oled) {
+    // OLED: true black, with near-black cards.
     darkColorScheme(
       primary = Color(0xFF0A84FF), onPrimary = Color.White, primaryContainer = Color(0x290A84FF), onPrimaryContainer = Color(0xFFF5F5F7),
       secondaryContainer = Color(0x1AFFFFFF), onSecondaryContainer = Color(0xFFF5F5F7),
-      background = Color(0xFF0B0B0D), onBackground = Color(0xFFF5F5F7),
-      surface = Color(0xFF161618), onSurface = Color(0xFFF5F5F7), onSurfaceVariant = Color(0x9EF5F5F7),
-      surfaceContainerLowest = Color(0xFF0B0B0D), surfaceContainerLow = Color(0xFF161618), surfaceContainer = Color(0xFF1C1C1F),
-      surfaceContainerHigh = Color(0xFF1C1C1F), surfaceContainerHighest = Color(0xFF26262A),
-      outline = Color(0x61F5F5F7), outlineVariant = Color(0x14FFFFFF),
+      background = Color(0xFF000000), onBackground = Color(0xFFF5F5F7),
+      surface = Color(0xFF0C0C0E), onSurface = Color(0xFFF5F5F7), onSurfaceVariant = Color(0x9EF5F5F7),
+      surfaceContainerLowest = Color(0xFF000000), surfaceContainerLow = Color(0xFF0C0C0E), surfaceContainer = Color(0xFF111113),
+      surfaceContainerHigh = Color(0xFF111113), surfaceContainerHighest = Color(0xFF1A1A1D),
+      outline = Color(0x66F5F5F7), outlineVariant = Color(0x14FFFFFF),
+      error = Color(0xFFFF453A), onError = Color.White,
+    )
+  } else if (dark) {
+    // Dark: a soft grey, and text a little less bright, so it is gentler on the eyes.
+    darkColorScheme(
+      primary = Color(0xFF0A84FF), onPrimary = Color.White, primaryContainer = Color(0x290A84FF), onPrimaryContainer = Color(0xFFE8E8EB),
+      secondaryContainer = Color(0x1AFFFFFF), onSecondaryContainer = Color(0xFFE8E8EB),
+      background = Color(0xFF1C1C1E), onBackground = Color(0xFFE8E8EB),
+      surface = Color(0xFF252528), onSurface = Color(0xFFE8E8EB), onSurfaceVariant = Color(0x9EE8E8EB),
+      surfaceContainerLowest = Color(0xFF1C1C1E), surfaceContainerLow = Color(0xFF252528), surfaceContainer = Color(0xFF2B2B2E),
+      surfaceContainerHigh = Color(0xFF2B2B2E), surfaceContainerHighest = Color(0xFF36363A),
+      outline = Color(0x66E8E8EB), outlineVariant = Color(0x14FFFFFF),
       error = Color(0xFFFF453A), onError = Color.White,
     )
   } else {

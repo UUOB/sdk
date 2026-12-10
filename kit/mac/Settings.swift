@@ -1,20 +1,25 @@
 // Settings, the same sheet in every app (ui/Settings.svelte), and the time
 // field (ui/TimeField.svelte). The choices at the top belong to all of the
-// user's apps (kept in UUOB, so a change reaches every app on every device);
-// an app adds its own sections below them; About comes last.
+// user's apps (kept in UUOB, so a change reaches every app on every device;
+// the appearance reaches every app on this device); an app adds its own
+// sections below them; About comes last.
 
 import SwiftUI
 
-/// The settings for all apps: times as 14:30 or 2:30 PM, weeks from Sunday.
+/// The settings for all apps: times as 14:30 or 2:30 PM, weeks from Sunday,
+/// and how the apps look on this device (applied as soon as it is known).
 @Observable
 @MainActor
 final class UuobSettings {
     var hour12 = false
     var sundayFirst = false
+    /// "system", "light", "dark" or "oled"; nil while UUOB is too old to keep it.
+    var appearance: String?
     private let uuob: Uuob
 
     init(_ uuob: Uuob) {
         self.uuob = uuob
+        Appearance.shared.apply("system")
         apply(J(text: uuob.client.cachedSettings()))
         Task { await refresh() }
         Task {
@@ -32,6 +37,10 @@ final class UuobSettings {
     private func apply(_ s: J) {
         if s.hour12.value != nil { hour12 = s.hour12.bool }
         if s.sunday_first.value != nil { sundayFirst = s.sunday_first.bool }
+        if let a = s.appearance.str {
+            appearance = a
+            Appearance.shared.apply(a)
+        }
     }
 
     func refresh() async { apply(J(text: await uuob.client.settings())) }
@@ -64,16 +73,24 @@ struct SettingsSheet<Extra: View>: View {
                 }
                 .padding(.bottom, 4)
                 RowsLabel("All your apps")
-                IconRow("clock", last: !week) {
+                IconRow("clock", last: !week && settings.appearance == nil) {
                     Text("Time")
                     Spacer(minLength: 8)
                     Segmented([("24", "14:30"), ("12", "2:30 PM")], selected: settings.hour12 ? "12" : "24") { settings.set(["hour12": $0 == "12"]) }
                 }
                 if week {
-                    IconRow("calendar", last: true) {
+                    IconRow("calendar", last: settings.appearance == nil) {
                         Text("Week starts")
                         Spacer(minLength: 8)
                         Segmented([("mon", "Monday"), ("sun", "Sunday")], selected: settings.sundayFirst ? "sun" : "mon") { settings.set(["sunday_first": $0 == "sun"]) }
+                    }
+                }
+                if settings.appearance != nil {
+                    // This device's look, for all its apps: OLED is dark on true black.
+                    IconRow("sun", last: true) {
+                        Text("Look")
+                        Spacer(minLength: 8)
+                        Segmented([("system", "Auto"), ("light", "Light"), ("dark", "Dark"), ("oled", "OLED")], selected: Appearance.shared.choice) { settings.set(["appearance": $0]) }
                     }
                 }
                 extra()

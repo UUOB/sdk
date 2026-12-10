@@ -19,17 +19,61 @@ extension Color {
     }
 }
 
-/// The tokens.
+/// How the apps look, as the user chose in Settings (kept in UUOB, for this
+/// device): "system" (light or dark as the Mac is), "light", "dark" (a soft
+/// dark grey) or "oled" (dark on true black).
+@Observable
+final class Appearance {
+    static let shared = Appearance()
+    private(set) var choice = "system"
+    /// Dark on true black instead of soft grey.
+    private(set) var oled = false
+
+    /// Applies a choice ("system", "light", "dark" or "oled") to every window.
+    /// `UUOB_APPEARANCE` in the environment wins (for screenshots).
+    @MainActor func apply(_ choice: String) {
+        let c = ProcessInfo.processInfo.environment["UUOB_APPEARANCE"] ?? choice
+        guard ["system", "light", "dark", "oled"].contains(c) else { return }
+        if self.choice != c { self.choice = c }
+        if oled != (c == "oled") { oled = c == "oled" }
+        windows()
+    }
+
+    /// Light, dark or the system's for every window; an app may choose before
+    /// AppKit has started (in its model's init), so then once it has.
+    @MainActor private func windows() {
+        guard let app = NSApp else {
+            DispatchQueue.main.async { self.windows() }
+            return
+        }
+        let want: NSAppearance? = switch choice {
+        case "light": NSAppearance(named: .aqua)
+        case "dark", "oled": NSAppearance(named: .darkAqua)
+        default: nil
+        }
+        if app.appearance?.name != want?.name { app.appearance = want }
+    }
+}
+
+/// The tokens. Each is light and dark; in dark, the background ladder is a
+/// soft grey unless the user chose OLED (true black). A view that reads them
+/// follows a change of choice at once.
 enum Look {
-    static let bg = Color(light: 0xf5f5f7, dark: 0x0b0b0d)
-    static let elevated = Color(light: 0xffffff, dark: 0x161618)
-    static let surface = Color(light: 0xffffff, dark: 0x1c1c1f)
-    static let surface2 = Color(light: 0xf0f0f3, dark: 0x26262a)
-    static let rail = Color(light: 0xececf0, dark: 0x141416)
-    static let low = Color(light: 0xfafafb, dark: 0x161618)
-    static let text = Color(light: 0x1d1d1f, dark: 0xf5f5f7)
-    static let text2 = Color(light: 0x1d1d1f, dark: 0xf5f5f7, alpha: 0.62)
-    static let text3 = Color(light: 0x1d1d1f, dark: 0xf5f5f7, alpha: 0.38)
+    /// One background step: light, soft dark, OLED.
+    private static func tone(_ light: UInt32, _ dark: UInt32, _ oled: UInt32) -> Color {
+        Color(light: light, dark: Appearance.shared.oled ? oled : dark)
+    }
+    static var bg: Color { tone(0xf5f5f7, 0x1c1c1e, 0x000000) }
+    static var elevated: Color { tone(0xffffff, 0x252528, 0x0c0c0e) }
+    static var surface: Color { tone(0xffffff, 0x2b2b2e, 0x111113) }
+    static var surface2: Color { tone(0xf0f0f3, 0x36363a, 0x1a1a1d) }
+    static var rail: Color { tone(0xececf0, 0x212124, 0x050506) }
+    static var low: Color { tone(0xfafafb, 0x232326, 0x0c0c0e) }
+    /// Text: a little less bright on the soft grey, full on black.
+    private static var ink: UInt32 { Appearance.shared.oled ? 0xf5f5f7 : 0xe8e8eb }
+    static var text: Color { Color(light: 0x1d1d1f, dark: ink) }
+    static var text2: Color { Color(light: 0x1d1d1f, dark: ink, alpha: 0.62) }
+    static var text3: Color { Color(light: 0x1d1d1f, dark: ink, alpha: 0.4) }
     static let line = Color(light: 0x000000, dark: 0xffffff, alpha: 0.08)
     static let lineStrong = Color(light: 0x000000, dark: 0xffffff, alpha: 0.14)
     static let hover = Color(light: 0x000000, dark: 0xffffff, alpha: 0.06)
@@ -641,8 +685,8 @@ enum Palette {
     }
 
     /// The page and text colours, for `mix`.
-    static let bg: (UInt32, UInt32) = (0xf5f5f7, 0x0b0b0d)
-    static let text: (UInt32, UInt32) = (0x1d1d1f, 0xf5f5f7)
+    static var bg: (UInt32, UInt32) { (0xf5f5f7, Appearance.shared.oled ? 0x000000 : 0x1c1c1e) }
+    static var text: (UInt32, UInt32) { (0x1d1d1f, Appearance.shared.oled ? 0xf5f5f7 : 0xe8e8eb) }
 }
 
 /// `a` with `t` of `b` mixed in.
