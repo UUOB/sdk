@@ -163,9 +163,9 @@ struct IconShape: Shape {
 /// An icon, drawn in the current foreground colour.
 struct Ico: View {
     let name: String
-    var size: CGFloat = 20
+    var size: CGFloat = 18
     var stroke: CGFloat = 1.75
-    init(_ name: String, size: CGFloat = 20, stroke: CGFloat = 1.75) {
+    init(_ name: String, size: CGFloat = 18, stroke: CGFloat = 1.75) {
         self.name = name
         self.size = size
         self.stroke = stroke
@@ -284,7 +284,7 @@ enum Kind { case plain, primary, danger, ghost, quiet }
 /// the button's room around the glyph plus the empty margin in the icon's
 /// 24 grid. A trailing icon button moves out by this much so what you see
 /// lines up with the row's edge (`IconButton(edge:)`, `glyphEdge`).
-func glyphInset(_ icon: String, size: CGFloat, frame: CGFloat = 36, stroke: CGFloat = 1.75, edge: HorizontalEdge) -> CGFloat {
+func glyphInset(_ icon: String, size: CGFloat, frame: CGFloat = 32, stroke: CGFloat = 1.75, edge: HorizontalEdge) -> CGFloat {
     let b = svgPath(iconPaths[icon] ?? "").boundingRect
     let half = stroke * size / 24 / 2
     let room = (frame - size) / 2
@@ -294,18 +294,19 @@ func glyphInset(_ icon: String, size: CGFloat, frame: CGFloat = 36, stroke: CGFl
 extension View {
     /// Moves an icon (in a `frame`-wide button, or bare with `frame` = size)
     /// out by its inset, so its visible edge sits on the row's edge.
-    func glyphEdge(_ edge: HorizontalEdge, _ icon: String, size: CGFloat = 20, frame: CGFloat = 36) -> some View {
+    func glyphEdge(_ edge: HorizontalEdge, _ icon: String, size: CGFloat = 18, frame: CGFloat = 32) -> some View {
         let inset = glyphInset(icon, size: size, frame: frame, edge: edge)
         return padding(.leading, edge == .leading ? -inset : 0).padding(.trailing, edge == .trailing ? -inset : 0)
     }
 }
 
-/// `.btn`: a pill, 40 points high (`.lg`: 50), grey, blue, red or just blue text.
+/// `.btn`, a Mac's push button: 32 high (30 on the window buttons' line, 34 in a
+/// sheet's row), 14 point text, rounded 8 (`large`, a sheet's stacked buttons: 40; `small`: 28), grey, blue, red or just blue text.
 /// A destructive button turns red by itself.
 struct UuobButton: ButtonStyle {
     var kind: Kind = .plain
     var large = false
-    /// `.btn.sm`: 32 high (Today in Calendar's header).
+    /// `.btn.sm`: 24 high (Today in Calendar's header).
     var small = false
     init(_ kind: Kind = .plain, large: Bool = false, small: Bool = false) {
         self.kind = kind
@@ -315,6 +316,8 @@ struct UuobButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     /// Buttons side by side at the bottom of a sheet share its width (`.actions`).
     @Environment(\.fillButtons) private var fill
+    /// The window buttons' line (30) or a sheet's row of buttons (34).
+    @Environment(\.uuobControl) private var control
     /// A list's colour, on its page and sheets.
     @Environment(\.uuobTint) private var tint
     func makeBody(configuration: Configuration) -> some View {
@@ -327,20 +330,30 @@ struct UuobButton: ButtonStyle {
         case .ghost: (.clear, tint ?? Look.accentText)
         case .quiet: (.clear, Look.text2)
         }
+        let shape = RoundedRectangle(cornerRadius: small ? 7 : 8, style: .continuous)
         return configuration.label
-            .font(.system(size: large ? 17 : small ? 14 : 15, weight: .semibold))
+            .font(.system(size: small ? 13 : 14, weight: kind == .primary || kind == .danger ? .semibold : .medium))
             .foregroundStyle(fg)
-            .padding(.horizontal, large ? 26 : small ? 14 : 18)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: large ? 50 : small ? 32 : 40)
-            .background(bg.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .padding(.horizontal, large ? 20 : small ? 10 : 14)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: large ? 40 : small ? 28 : control ?? 32)
+            .background(bg.opacity(configuration.isPressed ? 0.8 : 1), in: shape)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(enabled ? 1 : 0.45)
-            .contentShape(Capsule())
+            .contentShape(shape)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 private struct FillButtons: EnvironmentKey { static let defaultValue = false }
+private struct ControlKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues {
+    /// The height of buttons, icon buttons and segments here, when it isn't
+    /// their own: 30 on the window buttons' line, 34 in a sheet's row of buttons.
+    var uuobControl: CGFloat? {
+        get { self[ControlKey.self] }
+        set { self[ControlKey.self] = newValue }
+    }
+}
 extension EnvironmentValues {
     var fillButtons: Bool {
         get { self[FillButtons.self] }
@@ -348,31 +361,35 @@ extension EnvironmentValues {
     }
 }
 
-/// `.icon-btn`: round, 36 points, grey until hovered.
+/// `.icon-btn`: 32 points (30 on the window buttons' line), grey until
+/// hovered, rounded 8 like a Mac's toolbar buttons.
 struct IconButtonStyle: ButtonStyle {
     @State private var hover = false
+    @Environment(\.uuobControl) private var control
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let d = min(control ?? 32, 32)
+        return configuration.label
             .foregroundStyle(hover ? Look.text : Look.text2)
-            .frame(width: 36, height: 36)
-            .background(hover || configuration.isPressed ? Look.hover : .clear, in: Circle())
-            .contentShape(Circle())
+            .frame(width: d, height: d)
+            .background(hover || configuration.isPressed ? Look.hover : .clear, in: shape)
+            .contentShape(shape)
             .onHover { hover = $0 }
     }
 }
 
 // MARK: - Switch and segments
 
-/// `.switch`: 51 by 31, green when on; the knob springs across.
+/// `.switch`, a Mac's: 40 by 24, green when on; the knob springs across.
 struct UuobSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             configuration.label
             Spacer(minLength: 0)
             Capsule().fill(configuration.isOn ? Look.ok : Look.switchOff)
-                .frame(width: 51, height: 31)
+                .frame(width: 40, height: 24)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(.white).frame(width: 27, height: 27).padding(2).shadow(color: .black.opacity(0.3), radius: 2.5, y: 2)
+                    Circle().fill(.white).frame(width: 20, height: 20).padding(2).shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.65), value: configuration.isOn)
                 .onTapGesture { configuration.isOn.toggle() }
@@ -382,10 +399,11 @@ struct UuobSwitch: ToggleStyle {
 }
 
 /// `.segmented`: a grey track, the chosen one raised.
-/// Segments: one size everywhere, 36 high (a 3 inset track of radius 10,
-/// segments of radius 7 inside it), labels 14 at weight 560.
+/// Segments, a Mac's: 32 high, 30 on the window buttons' line (a 3 inset
+/// track of radius 9, segments of radius 6 inside it), labels 14 at weight 560.
 struct Segmented: View {
     static let font = Font(NSFont.systemFont(ofSize: 14, weight: NSFont.Weight(rawValue: 0.265)))
+    @Environment(\.uuobControl) private var control
     let options: [(value: String, label: String)]
     @Binding var selection: String
     var stretch = false
@@ -397,9 +415,9 @@ struct Segmented: View {
                 Button { selection = o.value } label: {
                     Text(o.label).font(Self.font).lineLimit(1)
                         .foregroundStyle(on ? Look.text : Look.text2)
-                        .padding(.horizontal, stretch ? 6 : 14)
-                        .frame(maxWidth: stretch ? .infinity : nil, minHeight: 30, maxHeight: 30)
-                        .background(on ? Look.raised : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .padding(.horizontal, stretch ? 8 : 12)
+                        .frame(maxWidth: stretch ? .infinity : nil, minHeight: (control ?? 32) - 6, maxHeight: (control ?? 32) - 6)
+                        .background(on ? Look.raised : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .shadow(color: on ? .black.opacity(0.25) : .clear, radius: 1.5, y: 1)
                         .contentShape(Rectangle())
                 }
@@ -407,7 +425,7 @@ struct Segmented: View {
             }
         }
         .padding(3)
-        .background(Look.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Look.surface2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .fixedSize(horizontal: !stretch, vertical: true)
     }
 }
@@ -433,50 +451,60 @@ extension EnvironmentValues {
     }
 }
 
-/// Where a page may start when the window's buttons sit over it (no sidebar
-/// or rail beside it): 28 under their foot. 0 when they sit over the sidebar.
-/// `SidebarScaffold` sets it.
-private struct UnderButtonsKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+/// Where a page's title row starts: 16 under the window buttons' foot
+/// (`WindowButtonsLine.below`), the same open or closed. `SidebarScaffold` sets it.
+private struct TopKey: EnvironmentKey { static let defaultValue: CGFloat = 43 }
+/// The foot of the window buttons' line with the controls on it (`SidebarScaffold` sets it).
+private struct BarKey: EnvironmentKey { static let defaultValue: CGFloat = 40 }
 extension EnvironmentValues {
-    var uuobUnderButtons: CGFloat {
-        get { self[UnderButtonsKey.self] }
-        set { self[UnderButtonsKey.self] = newValue }
+    var uuobTop: CGFloat {
+        get { self[TopKey.self] }
+        set { self[TopKey.self] = newValue }
     }
+    var uuobBar: CGFloat {
+        get { self[BarKey.self] }
+        set { self[BarKey.self] = newValue }
+    }
+}
+
+private struct PageScroll: ViewModifier {
+    @Environment(\.uuobBar) private var bar
+    func body(content: Content) -> some View { content.contentMargins(.top, bar, for: .scrollIndicators) }
+}
+extension View {
+    /// A page's scroll view, under the window buttons: its scroll bar starts
+    /// below their line, clear of the controls on it (a +, Share).
+    func uuobPageScroll() -> some View { modifier(PageScroll()) }
 }
 
 extension View {
     /// A page's frame, the same in every app: its column no wider than
-    /// `maxWidth` (nil: as wide as the window) and centred, 28 points at the
-    /// sides, 32 above the title, `bottom` (48) under it; in a narrow window
-    /// (`uuobCompact`) 16 at the sides and 24 above.
-    func pageFrame(maxWidth: CGFloat? = 680, bottom: CGFloat = 48) -> some View {
+    /// `maxWidth` (nil: as wide as the window) and centred, 20 points at the
+    /// sides (12 in a narrow window, `uuobCompact`), the title row 16 under the
+    /// window's buttons (`uuobTop`), `bottom` (32) under it.
+    func pageFrame(maxWidth: CGFloat? = 680, bottom: CGFloat = 32) -> some View {
         modifier(PageFrame(maxWidth: maxWidth, bottom: bottom))
     }
 }
 
 struct PageFrame: ViewModifier {
     let maxWidth: CGFloat?
-    var bottom: CGFloat = 48
+    var bottom: CGFloat = 32
     @Environment(\.uuobCompact) private var compact
-    @Environment(\.uuobUnderButtons) private var underButtons
+    @Environment(\.uuobTop) private var top
 
     /// The room at a page's sides.
-    static func side(compact: Bool) -> CGFloat { compact ? 16 : 28 }
-    /// The room above a page's title: its row starts 32 below the window's
-    /// top edge, 24 in a narrow window. With no sidebar or rail beside it the
-    /// window's buttons sit over the page, and the title's capitals start 28
-    /// under them instead (`uuobUnderButtons`).
-    static func top(compact: Bool) -> CGFloat { compact ? 24 : 32 }
-    /// From the top of the title's line to its capitals (`Toolbar`'s 34 or 28 bold).
+    static func side(compact: Bool) -> CGFloat { compact ? 12 : 20 }
+    /// From the top of the title's line to its capitals (`Toolbar`'s 30 or 24 bold).
     static func titleCapGap(compact: Bool) -> CGFloat {
-        let f = NSFont.systemFont(ofSize: compact ? 28 : 34, weight: .bold)
+        let f = NSFont.systemFont(ofSize: PageTitle.size(compact: compact), weight: .bold)
         return f.ascender - f.capHeight
     }
 
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: maxWidth)
-            .padding(.horizontal, Self.side(compact: compact)).padding(.top, max(Self.top(compact: compact), underButtons - Self.titleCapGap(compact: compact))).padding(.bottom, bottom)
+            .padding(.horizontal, Self.side(compact: compact)).padding(.top, top).padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
     }
 }
@@ -503,12 +531,12 @@ struct Page<Content: View, Trailing: View>: View {
             GeometryReader { g in Color.clear.preference(key: PageWidthKey.self, value: g.size.width) }.frame(height: 0)
             VStack(alignment: .leading, spacing: 0) {
                 if let back {
-                    Button(action: back) { HStack(spacing: 4) { Ico("back", size: 18); Text("Back") } }
-                        .buttonStyle(UuobButton(.ghost)).padding(.leading, -18).glyphEdge(.leading, "back", size: 18, frame: 18).padding(.bottom, 12)
+                    Button(action: back) { HStack(spacing: 2) { Ico("back", size: 16); Text("Back") } }
+                        .buttonStyle(UuobButton(.ghost)).padding(.leading, -14).glyphEdge(.leading, "back", size: 16, frame: 16).padding(.bottom, 8)
                 }
                 Toolbar(title: Text(title).fontWeight(.bold)) { trailing }
                 if !lead.isEmpty {
-                    Text(lead).font(.system(size: 17)).foregroundStyle(Look.text2).padding(.bottom, 14).frame(maxWidth: 560, alignment: .leading)
+                    Text(lead).font(.system(size: 14)).foregroundStyle(Look.text2).padding(.bottom, 12).frame(maxWidth: 560, alignment: .leading)
                 }
                 content
             }
@@ -517,6 +545,7 @@ struct Page<Content: View, Trailing: View>: View {
             // same room on both sides of the window.
             .padding(.trailing, -scroller)
         } }
+        .uuobPageScroll()
         .background(GeometryReader { g in Color.clear.preference(key: ScrollWidthKey.self, value: g.size.width) })
         .onPreferenceChange(PageWidthKey.self) { inner in pageWidth = inner }
         .onPreferenceChange(ScrollWidthKey.self) { outer in scrollWidth = outer }
@@ -561,7 +590,7 @@ struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(0.5).foregroundStyle(Look.text3)
+        Text(text.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(0.3).foregroundStyle(Look.text3)
     }
 }
 
@@ -578,20 +607,20 @@ struct Card<Content: View, Header: View, Footer: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             _VariadicView.Tree(Rows()) { content }
-                .background(Look.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Look.line))
-            footer.font(.system(size: 13)).foregroundStyle(Look.text2).padding(.top, 2)
+                .background(Look.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Look.line))
+            footer.font(.system(size: 12)).foregroundStyle(Look.text2).padding(.top, 2)
         }
-        .padding(.top, first ? 0 : 28)
+        .padding(.top, first ? 0 : 24)
     }
 
-    /// Each child a row: 14 by 18 points of room, at least 56 high, a hairline above all but the first.
+    /// Each child a row: 8 by 14 points of room, at least 40 high (a Mac's form row), a hairline above all but the first.
     struct Rows: _VariadicView_MultiViewRoot {
         func body(children: _VariadicView.Children) -> some View {
             VStack(spacing: 0) {
                 ForEach(children) { child in
                     if child.id != children.first?.id { Rectangle().fill(Look.line).frame(height: 1) }
-                    child.padding(.horizontal, 18).padding(.vertical, 14).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    child.padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
             }
         }
@@ -607,24 +636,24 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The page's first card: it starts 18 under the title row, without the
-    /// 28 of room between sections.
+    /// The page's first card: it starts 14 under the title row, without the
+    /// 20 of room between sections.
     func firstSection() -> some View { environment(\.uuobFirstSection, true) }
 }
 
 /// A card row led by a tile or a face (a device, an app, a person): the tile
-/// is 36, with 18 of room to its left, above and below, so a row of one or
-/// two lines is 72 high and its text sits centred on the tile. Taller text
-/// (a wrapped line, a third line) starts 18 from the top, level with the
-/// tile's top. `trailing` (buttons, a chevron) is centred on the tile.
-/// Use it as a child of `Card`, which gives the 18 at the sides.
+/// is 32 (rounded 8), with 14 of room above and below, so a row of one or two
+/// lines is 60 high and its text sits centred on the tile. Taller text (a
+/// wrapped line, a third line) starts level with the tile's top. `trailing`
+/// (buttons, a chevron) is centred on the tile. Use it as a child of `Card`,
+/// which gives the room at the sides.
 struct TileRow<Tile: View, Content: View, Trailing: View>: View {
-    var spacing: CGFloat = 14
+    var spacing: CGFloat = 12
     @ViewBuilder var tile: Tile
     @ViewBuilder var content: Content
     @ViewBuilder var trailing: Trailing
 
-    init(spacing: CGFloat = 14, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing) {
+    init(spacing: CGFloat = 12, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing) {
         self.spacing = spacing; self.tile = tile(); self.content = content(); self.trailing = trailing()
     }
 
@@ -632,25 +661,25 @@ struct TileRow<Tile: View, Content: View, Trailing: View>: View {
         TileRowLayout(spacing: spacing) {
             tile.frame(width: TileRowLayout.tile, height: TileRowLayout.tile)
             content.frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 10) { trailing }.fixedSize()
+            HStack(spacing: 8) { trailing }.fixedSize()
         }
-        // With the card row's 14: 18 above and below the tile.
+        // With the card row's 8: 12 above and below the tile.
         .padding(.vertical, 4)
     }
 }
 
 extension TileRow where Trailing == EmptyView {
-    init(spacing: CGFloat = 14, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content) {
+    init(spacing: CGFloat = 12, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content) {
         self.init(spacing: spacing, tile: tile, content: content, trailing: { EmptyView() })
     }
 }
 
 /// Tile, text, trailing: the text centred on the tile while it is one or two
-/// lines (up to 44 high), else top-aligned with it.
+/// lines (a 14 line and a 12 one), else top-aligned with it.
 struct TileRowLayout: Layout {
-    var spacing: CGFloat = 14
-    static let tile: CGFloat = 36
-    static let twoLines: CGFloat = 44
+    var spacing: CGFloat = 12
+    static let tile: CGFloat = 32
+    static var twoLines: CGFloat { ceil(textLineHeight(14) + 1 + textLineHeight(12)) + 5 }
 
     private func measure(_ width: CGFloat, _ subviews: Subviews) -> (text: CGSize, trailing: CGSize, textWidth: CGFloat) {
         let trailing = subviews.count > 2 ? subviews[2].sizeThatFits(.unspecified) : .zero
@@ -702,8 +731,8 @@ extension Card where Footer == EmptyView {
 // MARK: - Rows like the event card's
 
 /// A row as the event card draws them (and so the edit window and Settings):
-/// a grey icon, then the content, at least 44 high, a hairline under it
-/// unless it is the last. No boxes: the lines are enough.
+/// a grey icon (18), then the content (14), at least 36 high, a hairline
+/// under it unless it is the last. No boxes: the lines are enough.
 struct IconRow<Content: View>: View {
     let icon: String?
     var last = false
@@ -713,11 +742,11 @@ struct IconRow<Content: View>: View {
     }
     var body: some View {
         HStack(spacing: 12) {
-            if let icon { Ico(icon, size: 19, stroke: 1.8).foregroundStyle(Look.text2).frame(width: 20) } else { Color.clear.frame(width: 20, height: 1) }
+            if let icon { Ico(icon, size: 18, stroke: 1.8).foregroundStyle(Look.text2).frame(width: 20) } else { Color.clear.frame(width: 20, height: 1) }
             content
         }
-        .font(.system(size: 15))
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .font(.system(size: 14))
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .padding(.vertical, 2)
         .overlay(alignment: .bottom) { if !last { Rectangle().fill(Look.line).frame(height: 1) } }
         .contentShape(Rectangle())
@@ -730,7 +759,7 @@ struct RowsLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        SectionLabel(text).padding(.top, 18).padding(.bottom, 2)
+        SectionLabel(text).padding(.top, 16).padding(.bottom, 2)
     }
 }
 
@@ -745,7 +774,7 @@ struct PlainMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Text(label).lineLimit(1)
-                Ico("chevron", size: 13).rotationEffect(.degrees(90)).foregroundStyle(Look.text2)
+                Ico("chevron", size: 12).rotationEffect(.degrees(90)).foregroundStyle(Look.text2)
             }
             .foregroundStyle(color).contentShape(Rectangle())
         }
@@ -761,7 +790,7 @@ struct Tag: View {
     init(_ text: String, color: String = "blue") { self.text = text; self.color = color }
     var body: some View {
         Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(Palette.badge(color))
-            .padding(.horizontal, 8).padding(.vertical, 2).background(Palette.soft(color), in: Capsule())
+            .padding(.horizontal, 7).padding(.vertical, 1).background(Palette.soft(color), in: Capsule())
             .fixedSize()
     }
 }
@@ -775,7 +804,7 @@ struct Trailing<Label: View, Content: View>: View {
     @ViewBuilder var content: Content
     @ViewBuilder var label: Label
     var body: some View {
-        HStack(alignment: alignment, spacing: 14) {
+        HStack(alignment: alignment, spacing: 12) {
             label
             Spacer(minLength: 0)
             content
@@ -787,23 +816,23 @@ extension Trailing where Label == Text {
     init(_ title: String, alignment: VerticalAlignment = .center, @ViewBuilder content: () -> Content) {
         self.alignment = alignment
         self.content = content()
-        self.label = Text(title).font(.system(size: 17, weight: .semibold))
+        self.label = Text(title).font(.system(size: 14, weight: .semibold))
     }
 }
 
-/// `.field`: 46 high, rounded, on grey; a blue ring while typing.
+/// `.field`, a Mac's: 32 high, 14 point text, rounded 8, on grey; a blue ring while typing.
 struct UuobField: TextFieldStyle {
     @FocusState private var focused: Bool
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
             .textFieldStyle(.plain)
-            .font(.system(size: 17))
+            .font(.system(size: 14))
             .focused($focused)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 46)
-            .background(focused ? Look.surface : Look.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(focused ? Look.accent : Look.line))
-            .focusRing(RoundedRectangle(cornerRadius: 12, style: .continuous), on: focused)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(focused ? Look.surface : Look.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(focused ? Look.accent : Look.line))
+            .focusRing(RoundedRectangle(cornerRadius: 8, style: .continuous), on: focused)
     }
 }
 
@@ -815,9 +844,9 @@ extension View {
             .focusEffectDisabled()
     }
 
-    /// A small value in a box, like a date field's beside it (a time): 22 high, rounded 6, on grey.
+    /// A small value in a box, like a date field's beside it (a time): 24 high, rounded 6, on grey.
     func valueBox() -> some View {
-        padding(.horizontal, 8).frame(minHeight: 22)
+        padding(.horizontal, 8).frame(minHeight: 24)
             .background(Look.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
@@ -927,7 +956,7 @@ func blend(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
 struct Circled: View {
     let icon: String
     let color: Color
-    var size: CGFloat = 30
+    var size: CGFloat = 24
     var body: some View {
         Circle().fill(color).frame(width: size, height: size)
             .overlay(Ico(icon, size: size * 0.55, stroke: 2.2).foregroundStyle(.white))
@@ -938,14 +967,14 @@ struct Circled: View {
 struct Check: View {
     let on: Bool
     var ring: Color? = nil
-    var size: CGFloat = 22
+    var size: CGFloat = 20
     @Environment(\.uuobTint) private var tint
     var body: some View {
         ZStack {
-            Circle().strokeBorder(on ? (ring ?? tint ?? Look.accent) : (ring ?? Look.text3), lineWidth: 1.75)
+            Circle().strokeBorder(on ? (ring ?? tint ?? Look.accent) : (ring ?? Look.text3), lineWidth: size < 20 ? 1.5 : 1.75)
             if on {
                 Circle().fill(ring ?? tint ?? Look.accent)
-                Ico("check", size: size * 0.64, stroke: 3).foregroundStyle(.white)
+                Ico("check", size: size * 0.64, stroke: size < 20 ? 2.6 : 3).foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
@@ -953,18 +982,19 @@ struct Check: View {
     }
 }
 
-/// A button with just an icon (`.icon-btn`).
+/// A button with just an icon (`.icon-btn`): an 18 glyph (smaller if asked)
+/// in a 32 target (30 on the window buttons' line), a Mac's toolbar button.
 /// Every one says what it does on hover (`help`, with its shortcut: "Delete (⌘⌫)").
 /// `edge`: the row's last (or first) control, its glyph moved onto the row's edge.
 struct IconButton: View {
     let icon: String
-    var size: CGFloat = 20
+    var size: CGFloat = 18
     var help: String
     var edge: HorizontalEdge? = nil
     let action: () -> Void
-    init(_ icon: String, size: CGFloat = 20, help: String, edge: HorizontalEdge? = nil, action: @escaping () -> Void) {
+    init(_ icon: String, size: CGFloat = 18, help: String, edge: HorizontalEdge? = nil, action: @escaping () -> Void) {
         self.icon = icon
-        self.size = size
+        self.size = min(size, 18)
         self.help = help
         self.edge = edge
         self.action = action
@@ -975,19 +1005,23 @@ struct IconButton: View {
     }
 }
 
-/// A sheet's 22 point title: where its cap top sits, so the room above it
-/// can be 22 to the letters (like the 22 at its left), not to its line box.
+/// A sheet's title, a Mac's: 20 semibold, its capitals 20 under the sheet's
+/// top (like the 20 at its left), not its line box.
 enum SheetTitle {
-    static let size: CGFloat = 22
+    static let size: CGFloat = 20
+    /// The room at a sheet's sides and foot.
+    static let side: CGFloat = 20
+    /// A row of buttons in a sheet (Delete … Cancel, Save): 34 high.
+    static let rowButton: CGFloat = 34
     static let font = NSFont.systemFont(ofSize: size, weight: .semibold)
     /// From the top of the title's line to the top of its capitals.
     static var gap: CGFloat { font.ascender - font.capHeight }
     /// From the top of the line to the middle of the capitals (where header buttons centre).
     static var capMid: CGFloat { gap + font.capHeight / 2 }
     /// The room above a title alone.
-    static var top: CGFloat { 22 - gap }
-    /// The room above a title row whose 36 point buttons centre on its first line.
-    static var topWithButtons: CGFloat { top - max(0, 18 - capMid) }
+    static var top: CGFloat { 20 - gap }
+    /// The room above a title row whose 32 point buttons centre on its first line.
+    static var topWithButtons: CGFloat { top - max(0, 16 - capMid) }
 }
 
 extension VerticalAlignment {
@@ -1007,7 +1041,7 @@ extension View {
 
 /// `.sheet`: maybe a picture (`art`: an app's tile, a tick), a title, an
 /// optional line, the content, then the buttons one under another, full
-/// width and 50 high, the main one first (an "ask" sheet). 22 points of
+/// width and 32 high, the main one first (an "ask" sheet). 16 points of
 /// room (to the title's capitals at the top), 460 wide.
 struct SheetFrame<Art: View, Content: View, Buttons: View>: View {
     let title: String
@@ -1018,20 +1052,20 @@ struct SheetFrame<Art: View, Content: View, Buttons: View>: View {
     @ViewBuilder var buttons: Buttons
 
     var body: some View {
-        VStack(alignment: center ? .center : .leading, spacing: 14) {
+        VStack(alignment: center ? .center : .leading, spacing: 12) {
             if Art.self != EmptyView.self { art.padding(.top, SheetTitle.gap) }
             if !title.isEmpty {
-                Text(title).font(.system(size: 22, weight: .semibold)).tracking(-0.44).multilineTextAlignment(center ? .center : .leading)
+                Text(title).font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2).multilineTextAlignment(center ? .center : .leading)
             }
-            if let lead { Text(lead).font(.system(size: 17)).foregroundStyle(Look.text2).multilineTextAlignment(center ? .center : .leading).fixedSize(horizontal: false, vertical: true) }
+            if let lead { Text(lead).font(.system(size: 14)).foregroundStyle(Look.text2).multilineTextAlignment(center ? .center : .leading).fixedSize(horizontal: false, vertical: true) }
             content
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 buttons
             }
             .environment(\.fillButtons, true)
             .padding(.top, 4)
         }
-        .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.top)
+        .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.top)
         .frame(width: sheetWidth(460))
         .background(Look.elevated)
         .foregroundStyle(Look.text)
@@ -1084,10 +1118,10 @@ struct Toast: View {
     var warn = false
     var body: some View {
         if !text.isEmpty {
-            Text(text).font(.system(size: 15, weight: .medium))
+            Text(text).font(.system(size: 14, weight: .medium))
                 .foregroundStyle(warn ? Look.warn : Look.text)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 20).padding(.vertical, 12)
+                .padding(.horizontal, 16).padding(.vertical, 10)
                 .background(Look.elevated, in: Capsule())
                 .overlay(Capsule().strokeBorder(Look.lineStrong))
                 .shadow(color: .black.opacity(0.25), radius: 14, y: 8)
@@ -1097,15 +1131,15 @@ struct Toast: View {
     }
 }
 
-/// The palette's colours to choose one from (a list's, a calendar's): 28
-/// points each, 10 apart, the chosen one ringed; each says its name on hover.
+/// The palette's colours to choose one from (a list's, a calendar's): 24
+/// points each, 8 apart, the chosen one ringed; each says its name on hover.
 struct ColorSwatches: View {
     @Binding var selection: String
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             ForEach(Palette.names, id: \.self) { c in
                 Button { selection = c } label: {
-                    Circle().fill(Palette.color(c)).frame(width: 28, height: 28)
+                    Circle().fill(Palette.color(c)).frame(width: 24, height: 24)
                         .overlay(Circle().strokeBorder(Look.elevated, lineWidth: c == selection ? 3 : 0))
                         .overlay(Circle().strokeBorder(Look.text2, lineWidth: c == selection ? 2 : 0).padding(-4))
                         .contentShape(Circle())

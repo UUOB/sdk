@@ -126,7 +126,7 @@ struct ShortcutsSheet: View {
                     IconRow(nil, last: i == rows.count - 1) {
                         Text(r.0)
                         Spacer()
-                        Text(r.1).font(.system(size: 14, weight: .medium, design: .rounded)).foregroundStyle(Look.text2)
+                        Text(r.1).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Look.text2)
                             .padding(.horizontal, 8).padding(.vertical, 3).background(Look.surface2, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
@@ -170,29 +170,29 @@ struct CommandPalette: View {
         let list = shown
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Ico("search", size: 18).foregroundStyle(Look.text2)
-                TextField("Type a command…", text: $query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
+                Ico("search", size: 16).foregroundStyle(Look.text2)
+                TextField("Type a command…", text: $query).textFieldStyle(.plain).font(.system(size: 14)).focused($typing)
                     .onSubmit { run(list) }
                     .onChange(of: query) { picked = 0 }
             }
-            .padding(.horizontal, 18).frame(height: 54)
+            .padding(.horizontal, 14).frame(height: 44)
             Rectangle().fill(Look.line).frame(height: 1)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(Array(list.enumerated()), id: \.offset) { i, a in
                         Button { picked = i; run(list) } label: {
                             HStack {
-                                Text(a.0).font(.system(size: 15))
+                                Text(a.0).font(.system(size: 14))
                                 Spacer()
-                                Text(a.1).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Look.text2)
+                                Text(a.1).font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(Look.text2)
                             }
-                            .padding(.horizontal, 12).frame(height: 36)
+                            .padding(.horizontal, 12).frame(height: 32)
                             .background(i == picked ? Look.active : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
-                    if list.isEmpty { Text("Nothing matches").font(.system(size: 15)).foregroundStyle(Look.text3).padding(.vertical, 18) }
+                    if list.isEmpty { Text("Nothing matches").font(.system(size: 14)).foregroundStyle(Look.text3).padding(.vertical, 16) }
                 }
                 .padding(8)
             }

@@ -26,17 +26,23 @@ import androidx.compose.ui.unit.sp
 val Narrow = 600.dp
 
 /**
- * Above the title row, under the status bar (P19): 24 on a phone, 32 on a tablet or another wide window.
+ * Above the title row, under the status bar (P19, again with P30): 24 on a phone, 32 on a tablet or another wide window.
  * By the window, not the page: a tablet's page beside its sidebar can be narrow and still gets 32.
  */
 val pageTop: Dp get() = if (android.content.res.Resources.getSystem().configuration.screenWidthDp >= 600) 32.dp else 24.dp
 
+/** True on a phone (a window narrower than [Narrow]): the drawer, the 24 title, the 16 sides. */
+val phoneWindow: Boolean get() = android.content.res.Resources.getSystem().configuration.screenWidthDp < 600
+
+/** A page's sides (P28): 24, or 16 on a phone. By the window, so a tablet page beside its sidebar keeps 24, under the sidebar's toggle. */
+val pageSide: Dp get() = if (android.content.res.Resources.getSystem().configuration.screenWidthDp >= 600) 24.dp else 16.dp
+
 /**
- * The room around a page's content: 28 at the sides (16 when narrow), [pageTop] above
- * the title row, 48 at the bottom. For a list's `contentPadding`.
+ * The room around a page's content: [pageSide] at the sides, [pageTop] above the title row,
+ * 48 at the bottom. For a list's `contentPadding`. (`narrow` no longer changes it: the sides go by the window.)
  */
-fun pagePadding(narrow: Boolean, bottom: Dp = 48.dp) =
-  PaddingValues(start = if (narrow) 16.dp else 28.dp, end = if (narrow) 16.dp else 28.dp, top = pageTop, bottom = bottom)
+fun pagePadding(@Suppress("UNUSED_PARAMETER") narrow: Boolean, bottom: Dp = 48.dp) =
+  PaddingValues(start = pageSide, end = pageSide, top = pageTop, bottom = bottom)
 
 /** The page frame: [pagePadding] around a page that isn't a list. */
 fun Modifier.pageFrame(narrow: Boolean, bottom: Dp = 48.dp) = padding(pagePadding(narrow, bottom))
@@ -55,7 +61,7 @@ fun Toast(text: String, modifier: Modifier = Modifier, warn: Boolean = false, on
   ) {
     Text(
       text, (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 12.dp),
-      fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+      fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
       color = if (warn) Colors.warn else MaterialTheme.colorScheme.onSurface,
     )
   }
@@ -63,8 +69,8 @@ fun Toast(text: String, modifier: Modifier = Modifier, warn: Boolean = false, on
 
 /**
  * Lays a text out so its first line's capital letters start at the top: the line box's room above the
- * caps (half the leading and the font's ascent) is taken off. A sheet title then sits 22 from the sheet's
- * top edge, like its 22 from the side. `capHeight`: from the caps' top to the first baseline at this size.
+ * caps (half the leading and the font's ascent) is taken off. A sheet title then sits 16 from the sheet's
+ * top edge, like its 20 from the side. `capHeight`: from the caps' top to the first baseline at this size.
  */
 fun Modifier.capTop(capHeight: Dp): Modifier = layout { m, c ->
   val p = m.measure(c)
@@ -79,7 +85,7 @@ fun Modifier.capTop(capHeight: Dp): Modifier = layout { m, c ->
  */
 val SheetTitleCap = 16.6.dp
 
-/** A sheet's title: 22, semibold, its caps 22 from the sheet's top (see [capTop]). */
+/** A sheet's title: 22, semibold, its caps 20 from the sheet's top (see [capTop]). */
 @Composable
 fun SheetTitle(text: String, modifier: Modifier = Modifier, center: Boolean = false) =
   Text(

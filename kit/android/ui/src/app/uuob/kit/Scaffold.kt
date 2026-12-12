@@ -28,6 +28,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.indication
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -80,18 +89,28 @@ class DrawerState {
 }
 
 /**
- * The sidebar and the rest of the screen. On a phone (narrower than 600) the
- * sidebar is a drawer, hidden until the menu button or a swipe from the left
- * edge opens it. On a tablet it is expanded (240) or folded to a rail (64)
- * with the toggle at its bottom, remembered on this device. `footer` (Settings,
- * a note) shares the toggle's line in the expanded sidebar, left of it, and
- * ends the phone's drawer.
+ * The button at the left of a page's title row: the sidebar's (the drawer's menu on a phone, Show sidebar on a
+ * tablet whose sidebar is closed) or Back. [Toolbar] draws it, its glyph on the page's edge, the title after it.
+ */
+class LeadButton(val icon: String, val description: String, val onClick: () -> Unit)
+
+/** The sidebar's button for this page's title row, from [SidebarScaffold]; null when the sidebar is open beside the page. */
+val LocalSidebarToggle = androidx.compose.runtime.compositionLocalOf<LeadButton?> { null }
+
+/**
+ * The sidebar and the rest of the screen (P25, P30). No bar of its own: the sidebar's button sits at the left of
+ * the page's title row ([LocalSidebarToggle], drawn by [Toolbar]), the page's actions at its right.
+ * On a phone (narrower than 600) the sidebar is a drawer, hidden until its button or a swipe from the left edge
+ * opens it. On a tablet it is open (240) or closed, nothing in between, remembered on this device; open, its
+ * toggle is at its top, level with the page's title row and where the title row has it when closed.
+ * `footer` (Settings) ends the sidebar. `rail` is no longer shown (there is no rail) and is kept only so older
+ * callers still compile.
  */
 @Composable
 fun SidebarScaffold(
   drawer: DrawerState,
   sidebar: @Composable ColumnScope.() -> Unit,
-  rail: @Composable ColumnScope.() -> Unit,
+  rail: @Composable ColumnScope.() -> Unit = {},
   footer: @Composable RowScope.() -> Unit = {},
   content: @Composable () -> Unit,
 ) = SidebarScaffold(drawer.open, { drawer.open = it }, sidebar = sidebar, rail = rail, footer = footer, content = content)
@@ -102,12 +121,12 @@ fun SidebarScaffold(
   drawerOpen: Boolean,
   onDrawer: (Boolean) -> Unit,
   sidebar: @Composable ColumnScope.() -> Unit,
-  rail: @Composable ColumnScope.() -> Unit,
+  @Suppress("UNUSED_PARAMETER") rail: @Composable ColumnScope.() -> Unit = {},
   footer: @Composable RowScope.() -> Unit = {},
   content: @Composable () -> Unit,
 ) {
   val prefs = LocalContext.current.getSharedPreferences("uuob.kit", 0)
-  var folded by remember { mutableStateOf(prefs.getBoolean("sidebar.folded", false)) }
+  var closed by remember { mutableStateOf(prefs.getBoolean("sidebar.folded", false)) }
   BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     val phone = maxWidth < 600.dp
     if (phone) {
@@ -115,13 +134,17 @@ fun SidebarScaffold(
         // A swipe from the left edge opens the drawer.
         var fromEdge = false
         detectHorizontalDragGestures(onDragStart = { fromEdge = it.x < 24.dp.toPx() }) { _, dx -> if (fromEdge && dx > 12) onDrawer(true) }
-      }) { androidx.compose.runtime.CompositionLocalProvider(LocalDrawerMode provides true) { content() } }
+      }) {
+        val menu = remember { LeadButton("menu", "Menu") { onDrawer(true) } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalDrawerMode provides true, LocalSidebarToggle provides menu) { content() }
+      }
       BackHandler(drawerOpen) { onDrawer(false) }
       AnimatedVisibility(drawerOpen, enter = fadeIn(), exit = fadeOut()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, null) { onDrawer(false) })
       }
       AnimatedVisibility(drawerOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
-        Column(Modifier.width(300.dp).fillMaxHeight().shadow(16.dp).background(MaterialTheme.colorScheme.surface).safeDrawingPadding().padding(start = 12.dp, end = 12.dp, top = SidebarTop, bottom = 16.dp)) {
+        // The drawer as before: its first row a little under the status bar.
+        Column(Modifier.width(300.dp).fillMaxHeight().shadow(16.dp).background(MaterialTheme.colorScheme.surface).safeDrawingPadding().padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 16.dp)) {
           androidx.compose.runtime.CompositionLocalProvider(LocalCloseDrawer provides { onDrawer(false) }) {
             sidebar()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = footer)
@@ -129,30 +152,39 @@ fun SidebarScaffold(
         }
       }
     } else {
+      val flip = { closed = !closed; prefs.edit().putBoolean("sidebar.folded", closed).apply() }
       Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(if (folded) 64.dp else 240.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).safeDrawingPadding().padding(start = if (folded) 8.dp else 12.dp, end = if (folded) 8.dp else 12.dp, top = SidebarTop, bottom = 16.dp)) {
-          // Full width, so a rail's buttons centre on the same line as the toggle under them.
-          Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = if (folded) Alignment.CenterHorizontally else Alignment.Start, content = if (folded) rail else sidebar)
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = if (folded) Arrangement.Center else Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            if (!folded) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = footer)
-            IconBtn("sidebar", { folded = !folded; prefs.edit().putBoolean("sidebar.folded", folded).apply() }, size = 18.dp, description = if (folded) "Show sidebar" else "Hide sidebar")
+        AnimatedVisibility(!closed, enter = expandHorizontally(expandFrom = Alignment.Start), exit = shrinkHorizontally(shrinkTowards = Alignment.Start)) {
+          Row {
+            Column(Modifier.width(240.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).safeDrawingPadding().padding(start = 12.dp, end = 12.dp, top = pageTop, bottom = 16.dp)) {
+              // On the title row's line (pageTop down, 40 tall), its glyph 24 in: where the title row has it when the sidebar is closed.
+              Box(Modifier.height(TitleRowHeight).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                IconBtn("sidebar", flip, description = "Hide sidebar", edge = Edge.Start)
+              }
+              // The first row level with what comes under the title row (16 under it; a row has 1 above its 48).
+              Spacer(Modifier.height(15.dp))
+              Column(Modifier.weight(1f).fillMaxWidth(), content = sidebar)
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = footer)
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Tokens.line))
           }
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(Tokens.line))
-        Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        val show = remember { LeadButton("sidebar", "Show sidebar") { flip() } }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalSidebarToggle provides if (closed) show else null) { content() }
+        }
       }
     }
   }
 }
 
-/**
- * Above the sidebar's first row (P19): its middle on the title row's, so a 40 row starts 2 above
- * [pageTop] (a narrow page's title row is 36 tall). Beside a rail the page is wide and its title row is
- * 40 tall, so the rail's 40 button (2 around it) starts at the same place and lands on its middle too.
- */
-private val SidebarTop: Dp get() = pageTop - 2.dp
+/** A title row's height (P28): a 40 control's; the title (26/30) fits inside it. */
+val TitleRowHeight = 40.dp
 
-/** A row of the sidebar: `leading` (an icon, a dot, a check), the name, `trailing`; the chosen one raised. */
+/**
+ * A row of the sidebar (P28): `leading` (an icon, a dot, a check; 24 wide, glyphs 22), the name (16), `trailing`;
+ * the chosen one raised. 48 tall, 1 above and below, so rows sit 50 apart with 2 between their tiles.
+ */
 @Composable
 fun SidebarRow(
   title: String,
@@ -163,20 +195,20 @@ fun SidebarRow(
 ) {
   val source = remember { MutableInteractionSource() }
   Row(
-    Modifier.fillMaxWidth().heightIn(min = 40.dp).focusRing(source, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
+    Modifier.fillMaxWidth().padding(vertical = 1.dp).heightIn(min = 48.dp).focusRing(source, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
       .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent)
-      .clickable(source, androidx.compose.foundation.LocalIndication.current, onClick = onClick).padding(horizontal = 10.dp),
+      .clickable(source, androidx.compose.foundation.LocalIndication.current, onClick = onClick).padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { leading() }
-    Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { leading() }
+    Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     ProvideText(Tokens.text2) { trailing() }
   }
 }
 
 /**
- * "Add" at the end of a sidebar list (P16): a + in the icon column and a label ("New list", "Add calendar…"), 40 tall like [SidebarRow].
+ * "Add" at the end of a sidebar list (P16): a + in the icon column and a label ("New list", "Add calendar…"), 48 tall like [SidebarRow].
  * With `menu` it opens a menu of its items under it instead (its `close` closes the menu).
  */
 @Composable
@@ -185,14 +217,14 @@ fun SidebarAdd(label: String, onClick: () -> Unit = {}, menu: (@Composable Colum
   val source = remember { MutableInteractionSource() }
   Box {
     Row(
-      Modifier.fillMaxWidth().heightIn(min = 40.dp).focusRing(source, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
+      Modifier.fillMaxWidth().padding(vertical = 1.dp).heightIn(min = 48.dp).focusRing(source, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp))
         .background(if (open) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent)
-        .clickable(source, androidx.compose.foundation.LocalIndication.current) { if (menu != null) open = true else onClick() }.padding(horizontal = 10.dp),
+        .clickable(source, androidx.compose.foundation.LocalIndication.current) { if (menu != null) open = true else onClick() }.padding(horizontal = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { Icon24("plus", size = 18.dp, stroke = 2f, tint = Tokens.text2) }
-      Text(label, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tokens.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Icon24("plus", size = 20.dp, stroke = 2f, tint = Tokens.text2) }
+      Text(label, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Tokens.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (menu != null) androidx.compose.material3.DropdownMenu(open, { open = false }, shape = RoundedCornerShape(14.dp), containerColor = Tokens.surface2, modifier = Modifier.width(220.dp).padding(horizontal = 6.dp)) {
       menu { open = false }
@@ -200,14 +232,14 @@ fun SidebarAdd(label: String, onClick: () -> Unit = {}, menu: (@Composable Colum
   }
 }
 
-/** Settings, on the toggle's line at the sidebar's foot (`footer`): closes the phone's drawer first. */
+/** Settings, a row at the sidebar's foot (`footer`): closes the phone's drawer first. */
 @Composable
 fun SettingsFoot(open: () -> Unit) {
   val close = LocalCloseDrawer.current
-  SidebarRow("Settings", onClick = { close(); open() }, leading = { Icon24("settings", size = 20.dp, tint = Tokens.text2) })
+  SidebarRow("Settings", onClick = { close(); open() }, leading = { Icon24("settings", size = 22.dp, tint = Tokens.text2) })
 }
 
-/** An icon of the rail: 40 square, a soft tile when chosen. */
+/** An icon of the old rail: 40 square, a soft tile when chosen. The kit no longer shows a rail (P25); kept for older callers. */
 @Composable
 fun RailButton(description: String, selected: Boolean = false, onClick: () -> Unit, mark: @Composable () -> Unit) {
   Box(
@@ -229,18 +261,19 @@ fun RailIcon(icon: String, description: String, selected: Boolean = false, onCli
 @Composable
 fun PlusButton(onClick: () -> Unit, description: String = "New") {
   Box(
-    Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClickLabel = description, onClick = onClick)
+    Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClickLabel = description, onClick = onClick)
       .semantics { contentDescription = description; role = Role.Button },
     contentAlignment = Alignment.Center,
   ) {
-    Icon24("plus", size = 20.dp, stroke = 2.2f, tint = Color.White)
+    Icon24("plus", size = 22.dp, stroke = 2.2f, tint = Color.White)
   }
 }
 
 /**
- * The top of a page: the menu button on a phone (opens the drawer), the title
- * (34, bold; 28 when `compact`, a page narrower than [Narrow]), the page's
- * controls, the round +. The title gives way first. 18 below it (12 compact).
+ * The title row (P30, sizes P28), [pageTop] under the status bar: `lead` at the left (Back; without it the
+ * sidebar's button, [LocalSidebarToggle], or the old `menu`), the title (30, bold; 26 on a phone), then
+ * `controls` (the page's actions, a list's edit and share) and the round + (`add`) at the right. 40 tall; the
+ * title gives way first. 16 below it (12 compact).
  */
 @Composable
 fun Toolbar(
@@ -250,18 +283,28 @@ fun Toolbar(
   add: (() -> Unit)? = null,
   /** What the + adds, for TalkBack ("New task", "Add photos"). */
   addDescription: String = "New",
+  lead: LeadButton? = null,
   controls: @Composable RowScope.() -> Unit = {},
 ) {
+  val first = lead ?: menu?.let { LeadButton("menu", "Menu", it) } ?: LocalSidebarToggle.current
   // At least a round button high, so the title sits at the same height with or without one.
   // 12 between the parts, so two round buttons side by side each keep a full 48 to tap.
-  Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else 18.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    if (menu != null) IconBtn("menu", menu, description = "Menu", edge = Edge.Start)
-    // With the menu's glyph moved onto the edge, the title follows it: as far from the glyph as 8 from a plain box.
-    Text(title, Modifier.weight(1f).offset(x = if (menu != null) inkShift("menu", 22.dp, 36.dp, Edge.Start) - 4.dp else 0.dp), fontSize = if (compact) 28.sp else 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else 16.dp).heightIn(min = TitleRowHeight), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (first != null) IconBtn(first.icon, first.onClick, description = first.description, edge = Edge.Start)
+    // With the button's glyph moved onto the edge, the title follows it: as far from the glyph as 8 from a plain box.
+    Text(title, Modifier.weight(1f).offset(x = if (first != null) leadShift(first.icon) else 0.dp), fontSize = titleSize, fontWeight = FontWeight.Bold, letterSpacing = titleSpacing, maxLines = 1, overflow = TextOverflow.Ellipsis)
     controls()
     if (add != null) PlusButton(add, addDescription)
   }
 }
+
+/** How far a title moves left after a [LeadButton] whose glyph is on the page's edge (as 8 from a plain box). */
+fun leadShift(icon: String): Dp = inkShift(icon, 22.dp, 40.dp, Edge.Start) - 4.dp
+
+/** A page title's size (P28): 30, or 26 on a phone (by the window, as [pageSide]). */
+val titleSize: androidx.compose.ui.unit.TextUnit get() = if (phoneWindow) 26.sp else 30.sp
+/** A page title's tracking: -2.5% of its size. */
+val titleSpacing: androidx.compose.ui.unit.TextUnit get() = if (phoneWindow) (-0.65).sp else (-0.75).sp
 
 /** The detail card (Calendar's event card): the title with its `actions` and ✕, then the app's rows. */
 @Composable
@@ -271,7 +314,7 @@ fun DetailSheet(title: String, onClose: () -> Unit, actions: @Composable RowScop
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       SheetTitle(title, Modifier.weight(1f))
       // On the title's first line (its caps' middle), the ✕'s glyph on the sheet's 22 edge.
-      Row(Modifier.offset(y = SheetTitleCap / 2 - 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(Modifier.offset(y = SheetTitleCap / 2 - 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         actions()
         IconBtn("close", onClose, size = 19.dp, description = "Close", edge = Edge.End)
       }
@@ -314,12 +357,12 @@ fun EditSheet(
       }
       return@WebSheet
     }
-    // The title as the card shows it (caps 22 from the top, wrapping, not cut), ✕ on its first line.
+    // The title as the card shows it (caps 20 from the top, wrapping, not cut), ✕ on its first line.
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       // Wraps like the card's title but stays one line of text: the keyboard shows Done, a typed Enter is dropped.
       WebField(title, { onTitle(it.replace("\n", "")) }, Modifier.weight(1f).capTop(SheetTitleCap), placeholder = placeholder, singleLine = false, minHeight = 0.dp, border = false,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), textStyle = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.44).sp))
-      IconBtn("close", onCancel, Modifier.offset(y = SheetTitleCap / 2 - 18.dp), size = 19.dp, description = "Cancel", edge = Edge.End)
+      IconBtn("close", onCancel, Modifier.offset(y = SheetTitleCap / 2 - 20.dp), size = 19.dp, description = "Cancel", edge = Edge.End)
     }
     // The line under it on the rows' columns: `underLead` (a dot, an icon) in the icon column, `under` where the rows' text starts.
     if (under != null || underLead != null) Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -341,12 +384,12 @@ fun EditSheet(
  */
 @Composable
 fun ConfirmActions(content: @Composable ColumnScope.() -> Unit) =
-  Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+  Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 
 /** An edit or form sheet's buttons (P7b): 40 tall on the right, Cancel then the main one; `lead` (Delete) alone on the left; 18 above. */
 @Composable
 fun FormActions(lead: @Composable () -> Unit = {}, content: @Composable RowScope.() -> Unit) =
-  Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
     lead()
     Spacer(Modifier.weight(1f))
     content()
@@ -363,11 +406,24 @@ fun EmptyState(icon: String, headline: String, modifier: Modifier = Modifier, co
 }
 
 /**
- * A row of a list (Tasks' tasks): `leading` (a tick, a dot), the title (17)
- * with an optional grey line (13) and whatever goes `under` it, `trailing`,
- * on the page edge (no side room, P5) and 11 above and below. The hairline under it starts
- * where the title does (36 with a tick), unless it is the `last`. With
- * `onClick` the whole row is tapped (the leading tick keeps its own tap).
+ * P29's gaps in a task row: 4 under the title, 3 between grey lines. (Column sizes itself with `spacing`
+ * between every pair, so with two grey lines it ends 1 lower than the lines do: room under the last one.)
+ */
+private val TaskLines = object : Arrangement.Vertical {
+  override val spacing = 4.dp
+  override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+    var y = 0
+    sizes.forEachIndexed { i, h -> outPositions[i] = y; y += h + (if (i == 0) 4.dp else 3.dp).roundToPx() }
+  }
+}
+
+/**
+ * A row of a list (Tasks' tasks, P29): `leading` (a tick, a dot), the title (16, on a 22 line)
+ * with an optional grey line (14, on 19; 4 under the title, 3 between grey lines) and whatever goes `under` it, `trailing`,
+ * on the page edge (no side room, P5) and 13 above and below (a one-line row, its title on a 22 line, is then 48 tall with its hairline). The hairline under it starts
+ * where the title does (36 with a tick), unless it is the `last`. `leading` is centred on the text
+ * block when it is a one-line title and at most one grey line, else on the title's first line (P23). With `onClick` the whole row is
+ * tapped (the leading tick keeps its own tap, 48×48 around the circle).
  */
 @Composable
 fun ItemRow(
@@ -382,21 +438,53 @@ fun ItemRow(
   trailing: @Composable RowScope.() -> Unit = {},
 ) {
   val source = remember { MutableInteractionSource() }
-  Row(modifier.fillMaxWidth().then(if (onClick != null) Modifier.focusRing(source, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)).clickable(source, androidx.compose.foundation.LocalIndication.current, onClick = onClick) else Modifier)) {
-    if (leading != null) Box(Modifier.padding(top = 11.dp, end = 14.dp)) { leading() }
-    Column(Modifier.weight(1f)) {
-      Row(
-        Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(title, fontSize = 17.sp, color = if (done) Tokens.text3 else MaterialTheme.colorScheme.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null)
-          if (detail.isNotEmpty()) Text(detail, fontSize = 13.sp, color = Tokens.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          under()
+  // Set while measuring the text, read when placing `leading` (P23): the text block's height, the middle of the
+  // title's first line (px from the block's top), the title's line count and its height. State, so a row the list
+  // reuses for another task places its tick again (a plain array kept the last task's place).
+  val geo = remember { List(4) { androidx.compose.runtime.mutableIntStateOf(0) } }
+  Box(modifier.fillMaxWidth().then(if (onClick != null) Modifier.focusRing(source, RoundedCornerShape(10.dp)).clickable(source, null, onClick = onClick) else Modifier)) {
+    // The pressed shade covers the row, hairline included, and nothing past it. Only the shade is clipped:
+    // a clipped row would also clip the touch area of the check that reaches past its edge.
+    if (onClick != null) Box(Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).indication(source, androidx.compose.foundation.LocalIndication.current))
+    Row(Modifier.fillMaxWidth()) {
+      // Centred on the text block when it is a one-line title and at most one grey line, else on the title's
+      // first line (P23, as P1's tile). P23 says "at most 44 tall"; here a title and a date are 45 (22 + 4 + 19) and a
+      // wrapped title 44, so the rule is kept by what the block holds, not by its height.
+      if (leading != null) Box(Modifier.padding(end = 14.dp).layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0))
+        layout(p.width, p.height) {
+          // Under a one-line title, at most one more line: up to 1.5 title lines (a large font scale makes the 13 sp
+          // line a little taller than the 16 sp title; two lines are twice its height).
+          val (block, first, lines, titleH) = geo.map { it.intValue }
+          val centred = lines <= 1 && (block - titleH) * 2 <= titleH * 3
+          val mid = if (centred) block / 2 else first
+          p.place(0, 13.dp.roundToPx() + mid - p.height / 2)
         }
-        trailing()
+      }) { leading() }
+      Column(Modifier.weight(1f)) {
+        Row(
+          Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 13.dp),
+          verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Column(
+            Modifier.weight(1f).layout { m, c -> val p = m.measure(c); geo[0].intValue = p.height; layout(p.width, p.height) { p.place(0, 0) } },
+            // P29: 4 between the title and the first grey line, 3 between grey lines; the grey lines (the detail and
+            // whatever `under` writes) are 14 on a 19 line, the title 16 on a 22 line.
+            verticalArrangement = TaskLines,
+          ) {
+           androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 19.sp)) {
+            Text(
+              title, fontSize = 16.sp, lineHeight = 22.sp, color = if (done) Tokens.text3 else MaterialTheme.colorScheme.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null,
+              onTextLayout = { geo[1].intValue = ((it.getLineTop(0) + it.getLineBottom(0)) / 2).toInt(); geo[2].intValue = it.lineCount; geo[3].intValue = it.size.height },
+            )
+            if (detail.isNotEmpty()) Text(detail, fontSize = 14.sp, color = Tokens.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            under()
+           }
+          }
+          trailing()
+        }
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.line))
       }
-      if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.line))
     }
   }
 }

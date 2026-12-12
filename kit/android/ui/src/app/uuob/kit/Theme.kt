@@ -106,7 +106,7 @@ object Tokens {
   val border: BorderStroke @Composable get() = BorderStroke(1.dp, line)
 }
 
-/** `.btn`: a pill, `.btn.lg` 50 tall. */
+/** `.btn`: a pill, `.btn.lg` 48 tall. */
 object Pill {
   val shape = RoundedCornerShape(999.dp)
   val padding = PaddingValues(horizontal = 22.dp, vertical = 0.dp)
@@ -181,9 +181,9 @@ fun AppTheme(@Suppress("UNUSED_PARAMETER") accent: Color, content: @Composable (
     headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp),
     headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.44).sp),
     titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.44).sp),
-    bodyLarge = base.bodyLarge.copy(fontSize = 17.sp, letterSpacing = (-0.2).sp),
-    bodyMedium = base.bodyMedium.copy(fontSize = 15.sp, letterSpacing = (-0.1).sp),
-    bodySmall = base.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp),
+    bodyLarge = base.bodyLarge.copy(fontSize = 16.sp, letterSpacing = (-0.15).sp),
+    bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, letterSpacing = (-0.15).sp),
+    bodySmall = base.bodySmall.copy(fontSize = 14.sp, letterSpacing = 0.sp),
     labelMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
     labelLarge = base.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
   )

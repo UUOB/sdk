@@ -52,7 +52,7 @@ fun SettingsGroup(label: String, @Suppress("UNUSED_PARAMETER") foot: String? = n
 @Composable
 fun SettingsRow(label: String, @Suppress("UNUSED_PARAMETER") first: Boolean = true, icon: String? = null, last: Boolean = false, trailing: @Composable () -> Unit) {
   IconRow(icon, last = last) {
-    Text(label, fontSize = 15.sp, modifier = Modifier.weight(1f))
+    Text(label, fontSize = 16.sp, modifier = Modifier.weight(1f))
     trailing()
   }
 }
@@ -68,7 +68,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
   var shown by remember(selected) { mutableStateOf(selected) }
   Row(
     // Not clipped: a chosen segment's focus ring reaches 1 past the track.
-    modifier.height(36.dp).background(Tokens.surface2, RoundedCornerShape(10.dp)).padding(3.dp),
+    modifier.height(40.dp).background(Tokens.surface2, RoundedCornerShape(10.dp)).padding(3.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     options.forEachIndexed { i, label ->
@@ -83,7 +83,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
           .padding(horizontal = if (fill) 4.dp else 12.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight(560), color = if (on) MaterialTheme.colorScheme.onSurface else Tokens.text2, maxLines = 1, softWrap = false)
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight(560), color = if (on) MaterialTheme.colorScheme.onSurface else Tokens.text2, maxLines = 1, softWrap = false)
       }
     }
   }

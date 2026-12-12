@@ -1,5 +1,5 @@
 // The frames every app is built in, taken from Calendar's (docs/design.md):
-// the sidebar that folds to a rail, the toolbar, the detail card and the
+// the sidebar (open or closed), the toolbar, the detail card and the
 // editor, the empty state, list rows and the quiet tints. Each app puts its
 // own rows inside; the frame, spacing and behaviour are the same everywhere.
 
@@ -7,183 +7,131 @@ import SwiftUI
 
 // MARK: - Sidebar
 
-/// Posted by the Toggle Sidebar command (⌃⌘S); the sidebar on screen folds or unfolds.
+/// Posted by the Toggle Sidebar command (⌃⌘S); the sidebar opens or closes.
 extension Notification.Name {
     static let uuobToggleSidebar = Notification.Name("uuob.toggleSidebar")
 }
 
-/// The sidebar and the rest of the window. Its edge drags, as Finder's:
-/// - wide: 180 to 400 points (240 at first), names and sections (`sidebar`);
-/// - rail: icons only, names as hints (`rail`), as wide as the window's
-///   buttons so they never stick out past it; dragged narrower than the wide
-///   sidebar, it snaps to this;
-/// - hidden: dragged on past half the rail, nothing; the toggle then stays at
-///   the bottom left, where it is on the rail, and the left edge drags it back out.
-/// The toggle at the bottom (and ⌃⌘S) folds wide to the rail and back, and
-/// brings a hidden sidebar back as it was. All of it is kept per device.
-/// Below 600 points the rail shows by itself (or nothing, when hidden), and
-/// the toggle opens the wide sidebar over the content.
-/// The scaffold gives the sidebar and the rail their room: the first row,
-/// label (`SidebarLabel`) or rail button starts 28 under the window's
-/// buttons, and the sidebar's rows sit 12 in from its sides. An app adds no spacer of its own.
-struct SidebarScaffold<Side: View, Rail: View, Content: View, Footer: View, RailFooter: View>: View {
-    @ViewBuilder var sidebar: () -> Side
-    @ViewBuilder var rail: () -> Rail
-    @ViewBuilder var content: () -> Content
-    /// The expanded sidebar's foot, on the toggle's line and left of it, with
-    /// all the width the toggle leaves: a `SidebarRow` (Settings) lines up with
-    /// the rows above, a note sits under their icons.
-    @ViewBuilder var footer: () -> Footer
-    /// The rail's foot, above the toggle: a `RailButton`, a small mark.
-    @ViewBuilder var railFooter: () -> RailFooter
-    /// Folded to the rail (kept between launches, per device).
-    @AppStorage("sidebar.folded") private var folded = false
-    /// Dragged away to nothing; folded keeps what the toggle brings back.
-    @AppStorage("sidebar.hidden") private var hidden = false
-    /// The wide sidebar's width, as last dragged.
-    @AppStorage("sidebar.width") private var wideWidth: Double = 240
-    /// The shape while the edge is being dragged; kept only when it's let go.
-    @State private var live: Fold?
-    /// The expanded sidebar opened over the content in a narrow window.
-    @State private var peek = false
-    /// The window's buttons: where the zoom button ends, and their foot (from the top).
-    @State private var buttons = CGPoint(x: 70, y: 22)
+/// Where the window's buttons (close, minimise, zoom) sit, from the window's
+/// top left: the zoom button's right edge, the buttons' centre line and foot.
+/// Everything on their line (the sidebar's toggle, a page's toolbar) centres
+/// on `centre`; the page starts 16 under `foot`, the sidebar 24 under it.
+struct WindowButtonsLine: Equatable {
+    var zoomEnd: CGFloat = 72
+    var centre: CGFloat = 20
+    var foot: CGFloat = 27
+    /// The sidebar's toggle: a top-row control, 14 after the zoom button.
+    var toggleStart: CGFloat { zoomEnd + 14 }
+    var toggleEnd: CGFloat { toggleStart + Self.control }
+    /// Controls on the buttons' line (the toggle, a page's actions).
+    static let control: CGFloat = 30
+    /// Where a page's title row starts.
+    var below: CGFloat { ceil(foot) + 16 }
+    /// Where the sidebar's first row starts: more room under the buttons.
+    var sidebarTop: CGFloat { ceil(foot) + 24 }
+    /// A control on the buttons' line is this far from the window's top;
+    /// the last one on the line sits as far from the right edge.
+    var corner: CGFloat { max(0, centre - Self.control / 2) }
+}
 
-    private enum Fold: Equatable { case hidden, rail, wide(CGFloat) }
+/// The sidebar and the rest of the window, as a Mac app's: open or closed,
+/// nothing in between. Its edge drags, as Finder's: 180 to 400 points (220
+/// at first); let go narrower than half of 180 and it closes. The toggle
+/// sits on the window buttons' line, 14 after the zoom button, in the same
+/// spot open or closed; it and ⌃⌘S open and close it. Kept per device.
+/// Below 600 points it starts closed and the toggle opens it over the content.
+/// The line also carries the page's toolbar (`uuobToolbar`): its middle part
+/// centred over the content, its trailing part at the page's right margin.
+/// The first sidebar row (or label) starts 24 under the buttons' foot, the
+/// rows sit 10 in from the sidebar's sides; an app adds no spacer of its own.
+struct SidebarScaffold<Side: View, Content: View, Footer: View>: View {
+    @ViewBuilder var sidebar: () -> Side
+    @ViewBuilder var content: () -> Content
+    /// The sidebar's foot: a `SidebarRow` (Settings), lined up with the rows above.
+    @ViewBuilder var footer: () -> Footer
+    /// Closed (kept between launches, per device).
+    @AppStorage("sidebar.hidden") private var hidden = false
+    /// The open sidebar's width, as last dragged.
+    @AppStorage("sidebar.open.width") private var openWidth: Double = 220
+    /// The width while the edge is being dragged (0: closed); kept only when it's let go.
+    @State private var live: CGFloat?
+    /// The sidebar opened over the content in a narrow window.
+    @State private var peek = false
+    @State private var buttons = WindowButtonsLine()
+
     private static var minWide: CGFloat { 180 }
     private static var maxWide: CGFloat { 400 }
-    /// At least 64 points, and past the zoom button.
-    private var railWidth: CGFloat { max(64, ceil(buttons.x) + 10) }
-    /// Where the sidebar's first row or label and the rail's first button
-    /// start: 28 under the foot of the window's buttons, the room between a
-    /// sidebar's sections, the same in every app. (The page title is not
-    /// lined up with it: it starts 32 down, `PageFrame.top`.)
-    private var top: CGFloat { ceil(buttons.y) + 28 }
 
     var body: some View {
         GeometryReader { geo in
             let narrow = geo.size.width < 600
-            let shape = live ?? settled(narrow: narrow, window: geo.size.width)
-            let width = self.width(shape)
+            let width = live ?? (narrow || hidden ? 0 : clamp(CGFloat(openWidth), window: geo.size.width))
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
-                    if shape != .hidden {
-                        column(shape)
+                    if width > 0 {
+                        column(width)
                         Rectangle().fill(Look.line).frame(width: 1)
                     }
                     content().frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.uuobCompact, narrow)
-                        .environment(\.uuobUnderButtons, shape == .hidden ? top : 0)
+                        .environment(\.uuobTop, buttons.below)
+                        .environment(\.uuobBar, buttons.corner * 2 + WindowButtonsLine.control)
+                        .overlayPreferenceValue(ToolbarKey.self, alignment: .top) { bar in
+                            ToolbarLine(bar: bar, buttons: buttons, lead: width > 0 ? 0 : buttons.toggleEnd + 8, compact: narrow)
+                        }
                 }
-                // Hidden: the toggle at the bottom left, where it is on the rail.
-                if shape == .hidden && !peek {
-                    toggleButton(expanded: false)
-                        .frame(width: railWidth).padding(.bottom, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                }
-                // The edge to drag, one view whatever the shape, so a drag that
-                // snaps to the rail or to nothing goes on and can come back.
+                // The edge to drag.
                 Color.clear.frame(width: 8).frame(maxHeight: .infinity)
                     .background(ResizeCursor())
                     .contentShape(Rectangle())
                     .offset(x: max(0, width - 4))
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
-                        .onChanged { live = self.shape(at: $0.location.x, narrow: narrow, window: geo.size.width) }
-                        .onEnded { _ in keep(narrow: narrow) })
+                        .onChanged { live = $0.location.x < Self.minWide / 2 ? 0 : clamp($0.location.x, window: geo.size.width) }
+                        .onEnded { _ in keep() })
                 if narrow && peek {
                     Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { withAnimation(.easeOut(duration: 0.2)) { peek = false } }
-                    column(.wide(240)).shadow(color: .black.opacity(0.25), radius: 18)
+                    column(220).shadow(color: .black.opacity(0.25), radius: 18)
                         .transition(.move(edge: .leading))
                         // A row that goes somewhere closes it (`uuobClosePeek`).
                         .environment(\.uuobClosePeek) { withAnimation(.easeOut(duration: 0.2)) { peek = false } }
                 }
+                // The toggle, on the buttons' line, above all of it.
+                IconButton("sidebar", help: width > 0 || peek ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)") {
+                    NotificationCenter.default.post(name: .uuobToggleSidebar, object: nil)
+                }
+                .environment(\.uuobControl, WindowButtonsLine.control)
+                .offset(x: buttons.toggleStart, y: buttons.corner)
             }
             .coordinateSpace(name: Self.space)
             .background(WindowButtons { buttons = $0 })
             .onChange(of: narrow) { if !narrow { peek = false } }
-            .onReceive(NotificationCenter.default.publisher(for: .uuobToggleSidebar)) { _ in toggle(narrow: narrow) }
+            .onReceive(NotificationCenter.default.publisher(for: .uuobToggleSidebar)) { _ in
+                withAnimation(.easeOut(duration: 0.2)) { if narrow { peek.toggle() } else { hidden.toggle() } }
+            }
         }
     }
 
     private static var space: String { "uuob.sidebar" }
 
-    /// What's kept: hidden, the rail, or the wide sidebar (never wider than
-    /// leaves the content 360 points); only the rail or nothing below 600.
-    private func settled(narrow: Bool, window: CGFloat) -> Fold {
-        if hidden { return .hidden }
-        if narrow || folded { return .rail }
-        return .wide(clampWide(CGFloat(wideWidth), window: window))
-    }
-
-    private func clampWide(_ w: CGFloat, window: CGFloat) -> CGFloat {
+    /// Never wider than leaves the content 360 points.
+    private func clamp(_ w: CGFloat, window: CGFloat) -> CGFloat {
         min(max(w, Self.minWide), max(Self.minWide, min(Self.maxWide, window - 360)))
     }
 
-    /// The pointer's distance from the window's left edge, as a shape: past
-    /// half the rail it's nothing, short of halfway to the wide sidebar the rail.
-    private func shape(at x: CGFloat, narrow: Bool, window: CGFloat) -> Fold {
-        if x < railWidth / 2 { return .hidden }
-        if narrow || x < (railWidth + Self.minWide) / 2 { return .rail }
-        return .wide(clampWide(x, window: window))
-    }
-
-    private func width(_ shape: Fold) -> CGFloat {
-        switch shape {
-        case .hidden: 0
-        case .rail: railWidth
-        case .wide(let w): w
-        }
-    }
-
-    /// Lets go of a drag: the shape is kept (a narrow window's rail leaves
-    /// the wide window's choice as it was).
-    private func keep(narrow: Bool) {
-        guard let shape = live else { return }
-        switch shape {
-        case .hidden: hidden = true
-        case .rail: hidden = false; if !narrow { folded = true }
-        case .wide(let w): hidden = false; folded = false; wideWidth = Double(w)
-        }
+    /// Lets go of a drag: closed, or open at that width.
+    private func keep() {
+        guard let w = live else { return }
+        if w == 0 { hidden = true } else { hidden = false; openWidth = Double(w) }
         live = nil
     }
 
-    private func toggle(narrow: Bool) {
-        withAnimation(.easeOut(duration: 0.2)) {
-            if narrow { peek.toggle() } else if hidden { hidden = false } else { folded.toggle() }
+    private func column(_ width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            sidebar().padding(.horizontal, 10).padding(.top, buttons.sidebarTop).frame(maxHeight: .infinity, alignment: .top)
+            footer().frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.bottom, 10)
         }
-    }
-
-    private func toggleButton(expanded: Bool) -> some View {
-        IconButton("sidebar", size: 18, help: expanded ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)") {
-            NotificationCenter.default.post(name: .uuobToggleSidebar, object: nil)
-        }
-    }
-
-    private func column(_ shape: Fold) -> some View {
-        let expanded = shape != .rail
-        return VStack(spacing: 0) {
-            if expanded {
-                sidebar().padding(.horizontal, 12).padding(.top, top).frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                rail().padding(.top, top).frame(maxHeight: .infinity, alignment: .top)
-            }
-            if expanded {
-                HStack(spacing: 8) {
-                    footer().frame(maxWidth: .infinity, alignment: .leading)
-                    toggleButton(expanded: true)
-                }
-                // At the right even when an app has no footer.
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, 12).padding(.bottom, 12)
-            } else {
-                VStack(spacing: 6) {
-                    railFooter()
-                    toggleButton(expanded: false)
-                }
-                .frame(maxWidth: .infinity).padding(.bottom, 12)
-            }
-        }
-        .frame(width: width(shape))
+        .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(Look.rail)
     }
@@ -199,14 +147,23 @@ private struct ResizeCursor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) { nsView.window?.invalidateCursorRects(for: nsView) }
 }
 
-/// Reports where the window's buttons (close, minimise, zoom) are: the zoom
-/// button's right edge from the window's left, and their foot from its top.
+/// Reports where the window's buttons are (`WindowButtonsLine`). It also
+/// gives the window the compact toolbar a Mac app's window has, empty: the
+/// buttons then sit 20 down, room for 30 point controls on their line.
 private struct WindowButtons: NSViewRepresentable {
-    let report: (CGPoint) -> Void
+    let report: (WindowButtonsLine) -> Void
     final class Probe: NSView {
-        var report: (CGPoint) -> Void = { _ in }
+        var report: (WindowButtonsLine) -> Void = { _ in }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let window, window.toolbar == nil {
+                let bar = NSToolbar(identifier: "uuob.window")
+                bar.showsBaselineSeparator = false
+                window.toolbar = bar
+                window.toolbarStyle = .unifiedCompact
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+            }
             find()
         }
         /// Again after the window is laid out or resized: on first showing
@@ -215,15 +172,16 @@ private struct WindowButtons: NSViewRepresentable {
             super.layout()
             find()
         }
-        private var last: CGPoint?
+        private var last: WindowButtonsLine?
         private func find() {
             // In full screen the buttons live in another window: keep the last reading.
             guard let window, let zoom = window.standardWindowButton(.zoomButton), zoom.window === window,
                   let bar = zoom.superview else { return }
             let r = bar.convert(zoom.frame, to: nil)
             // Window coordinates run up from the window's foot.
-            let found = CGPoint(x: r.maxX, y: window.frame.height - r.minY)
-            guard found != last, found.y > 0, found.y < 60 else { return }
+            let h = window.frame.height
+            let found = WindowButtonsLine(zoomEnd: r.maxX, centre: h - r.midY, foot: h - r.minY)
+            guard found != last, found.foot > 0, found.foot < 60 else { return }
             last = found
             DispatchQueue.main.async { [report] in report(found) }
         }
@@ -233,9 +191,67 @@ private struct WindowButtons: NSViewRepresentable {
     func updateNSView(_ nsView: Probe, context: Context) { nsView.report = report }
 }
 
-extension SidebarScaffold where Footer == EmptyView, RailFooter == EmptyView {
-    init(@ViewBuilder sidebar: @escaping () -> Side, @ViewBuilder rail: @escaping () -> Rail, @ViewBuilder content: @escaping () -> Content) {
-        self.init(sidebar: sidebar, rail: rail, content: content, footer: { EmptyView() }, railFooter: { EmptyView() })
+extension SidebarScaffold where Footer == EmptyView {
+    init(@ViewBuilder sidebar: @escaping () -> Side, @ViewBuilder content: @escaping () -> Content) {
+        self.init(sidebar: sidebar, content: content, footer: { EmptyView() })
+    }
+}
+
+// MARK: - The toolbar on the buttons' line
+
+/// What a page puts on the window buttons' line: its middle (Calendar's
+/// Day / Week / Month) and its trailing actions (a +, Edit, Share).
+struct ToolbarItems {
+    var center: AnyView?
+    var trailing: AnyView?
+}
+
+private struct ToolbarKey: PreferenceKey {
+    static let defaultValue = ToolbarItems()
+    /// The page shown last (the innermost) wins, part by part.
+    static func reduce(value: inout ToolbarItems, nextValue: () -> ToolbarItems) {
+        let n = nextValue()
+        if n.center != nil { value.center = n.center }
+        if n.trailing != nil { value.trailing = n.trailing }
+    }
+}
+
+extension View {
+    /// Puts controls on the window buttons' line (`SidebarScaffold`): `center`
+    /// over the middle of the content, `trailing` at the page's right margin.
+    func uuobToolbar<C: View, T: View>(@ViewBuilder center: () -> C, @ViewBuilder trailing: () -> T) -> some View {
+        let c = center(), t = trailing()
+        return preference(key: ToolbarKey.self, value: ToolbarItems(
+            center: C.self == EmptyView.self ? nil : AnyView(c),
+            trailing: T.self == EmptyView.self ? nil : AnyView(t)))
+    }
+
+    func uuobToolbar<T: View>(@ViewBuilder trailing: () -> T) -> some View {
+        uuobToolbar(center: { EmptyView() }, trailing: trailing)
+    }
+}
+
+/// The toolbar's line: 30 high, centred on the buttons' centre line; the
+/// middle centred over the content, the last control as far from the
+/// window's right edge as from its top.
+private struct ToolbarLine: View {
+    let bar: ToolbarItems
+    let buttons: WindowButtonsLine
+    /// Room on the left (the toggle's, when the sidebar is closed).
+    let lead: CGFloat
+    let compact: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if let t = bar.trailing { t.fixedSize() }
+        }
+        .padding(.leading, lead).padding(.trailing, buttons.corner)
+        .overlay { if let c = bar.center { c.fixedSize() } }
+        .frame(height: WindowButtonsLine.control)
+        .padding(.top, buttons.corner)
+        .buttonStyle(UuobButton())
+        .environment(\.uuobControl, WindowButtonsLine.control)
     }
 }
 
@@ -261,8 +277,9 @@ extension View {
     func uuobTint(_ color: Color?) -> some View { environment(\.uuobTint, color) }
 }
 
-/// A row of the expanded sidebar: an icon, a colour dot or a check, the name,
-/// and something small on the right (a count, a mark). The chosen one is raised.
+/// A row of the sidebar, a Mac's: 34 high, an icon (24 wide: a 24 tile, an
+/// 18 glyph, a colour dot or a check), the name (14), something small on the
+/// right (a count, 13). The chosen one is raised, rounded 8.
 struct SidebarRow<Leading: View, Trailing: View>: View {
     let title: String
     var selected = false
@@ -273,14 +290,14 @@ struct SidebarRow<Leading: View, Trailing: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                leading().frame(width: 22)
-                Text(title).font(.system(size: 15, weight: selected ? .semibold : .medium)).lineLimit(1).truncationMode(.tail)
+            HStack(spacing: SidebarMetrics.gap) {
+                leading().frame(width: SidebarMetrics.icon)
+                Text(title).font(.system(size: 14, weight: selected ? .semibold : .medium)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 trailing().font(.system(size: 13)).foregroundStyle(Look.text2)
             }
-            .padding(.horizontal, 10).frame(height: 36)
-            .background(selected ? Look.active : hover ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, SidebarMetrics.inset).frame(height: SidebarMetrics.row)
+            .background(selected ? Look.active : hover ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: SidebarMetrics.radius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -294,13 +311,25 @@ extension SidebarRow where Trailing == EmptyView {
     }
 }
 
+/// The sidebar's sizes (a Mac's): rows 34 high, rounded 8, their icon column
+/// 24 wide, 8 in from the row's edge and 10 before the name.
+enum SidebarMetrics {
+    static let row: CGFloat = 34
+    static let radius: CGFloat = 8
+    static let icon: CGFloat = 24
+    static let inset: CGFloat = 8
+    static let gap: CGFloat = 10
+    /// A plain glyph in the icon column (not a tile).
+    static let glyph: CGFloat = 18
+}
+
 /// The sidebar's "add" row, last in its list: a + in the icon column and a
-/// label ("New list", "Add calendar…"), 36 high like the rows above it. With
+/// label ("New list", "Add calendar…"), 34 high like the rows above it. With
 /// `items` it opens a menu of them (new, subscribe, import) instead.
 struct SidebarAddRow<Items: View>: View {
     let title: String
-    /// From the icon column to the label: the rows' own (10 in the kit's `SidebarRow`).
-    var spacing: CGFloat = 10
+    /// From the icon column to the label: the rows' own (`SidebarMetrics.gap`).
+    var spacing: CGFloat = SidebarMetrics.gap
     var action: (() -> Void)? = nil
     @ViewBuilder var items: () -> Items
     @Environment(\.uuobClosePeek) private var closePeek
@@ -316,84 +345,54 @@ struct SidebarAddRow<Items: View>: View {
 
     private var label: some View {
         HStack(spacing: spacing) {
-            Ico("plus", size: 18, stroke: 2).foregroundStyle(Look.text2).frame(width: 22)
-            Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Look.text2).lineLimit(1)
+            Ico("plus", size: 16, stroke: 2).foregroundStyle(Look.text2).frame(width: SidebarMetrics.icon)
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Look.text2).lineLimit(1)
             Spacer(minLength: 4)
         }
     }
 }
 
 extension SidebarAddRow where Items == EmptyView {
-    init(_ title: String, spacing: CGFloat = 10, action: @escaping () -> Void) {
+    init(_ title: String, spacing: CGFloat = SidebarMetrics.gap, action: @escaping () -> Void) {
         self.init(title: title, spacing: spacing, action: action, items: { EmptyView() })
     }
 }
 
 extension SidebarAddRow {
-    init(_ title: String, spacing: CGFloat = 10, @ViewBuilder menu: @escaping () -> Items) {
+    init(_ title: String, spacing: CGFloat = SidebarMetrics.gap, @ViewBuilder menu: @escaping () -> Items) {
         self.init(title: title, spacing: spacing, action: nil, items: menu)
     }
 }
 
-/// A sidebar row's box: 10 in, 36 high, the hover tint on rounded 10.
+/// A sidebar row's box: 8 in, 34 high, the hover tint on rounded 8.
 private struct SidebarRowStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-            .background(hover || configuration.isPressed ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, SidebarMetrics.inset).frame(maxWidth: .infinity, minHeight: SidebarMetrics.row, maxHeight: SidebarMetrics.row)
+            .background(hover || configuration.isPressed ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: SidebarMetrics.radius, style: .continuous))
             .contentShape(Rectangle())
             .onHover { hover = $0 }
     }
 }
 
-/// Settings on the toggle's line at the sidebar's foot (`footer`); closes the
-/// sidebar shown over a narrow window first.
+/// Settings, a row at the sidebar's foot (`footer`); closes the sidebar shown
+/// over a narrow window first.
 struct SettingsFoot: View {
     let open: () -> Void
     @Environment(\.uuobClosePeek) private var closePeek
     var body: some View {
-        SidebarRow(title: "Settings") { Ico("settings", size: 20).foregroundStyle(Look.text2) } action: { closePeek(); open() }
+        SidebarRow(title: "Settings") { Ico("settings", size: SidebarMetrics.glyph).foregroundStyle(Look.text2) } action: { closePeek(); open() }
             .uuobHint("Settings (⌘,)")
-    }
-}
-
-/// An icon of the rail: 40 points in a soft tile when chosen, the name as a tooltip.
-struct RailButton<Mark: View>: View {
-    let help: String
-    var selected = false
-    @ViewBuilder var mark: () -> Mark
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            mark()
-                .frame(width: 40, height: 40)
-                .background(selected ? Look.active : hover ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(selected ? Look.text : Look.text2)
-        .uuobHint(help)
-        .accessibilityLabel(help)
-        .onHover { hover = $0 }
-    }
-}
-
-extension RailButton where Mark == AnyView {
-    /// A rail button with an icon.
-    init(_ icon: String, help: String, selected: Bool = false, action: @escaping () -> Void) {
-        self.init(help: help, selected: selected, mark: { AnyView(Ico(icon, size: 20)) }, action: action)
     }
 }
 
 // MARK: - Toolbar
 
-/// The top of a page: the title (with a grey count or year after it), then
-/// the page's controls, then the round + button. Never squeezed: the title
-/// shrinks a little, the controls keep their size. 34 points, 18 under it; in
-/// a narrow window (`uuobCompact`, or `compact`) 28 and 12.
+/// The top of a page: the title (with a grey count or year after it), 30
+/// bold, 16 under it; in a narrow window (`uuobCompact`, or `compact`) 24 and
+/// 12. The page's controls and its round + go up onto the window buttons'
+/// line (`uuobToolbar`), as a Mac app's toolbar; the title row keeps the title.
 struct Toolbar<Controls: View>: View {
     let title: Text
     var compact = false
@@ -404,13 +403,17 @@ struct Toolbar<Controls: View>: View {
 
     var body: some View {
         let compact = compact || narrow
-        return HStack(spacing: 14) {
-            title.font(.system(size: compact ? 28 : 34)).tracking(-0.85).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
+        return HStack(spacing: 12) {
+            title.font(.system(size: PageTitle.size(compact: compact))).tracking(compact ? -0.5 : -0.6).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
             Spacer(minLength: 0)
-            controls().fixedSize()
-            if let add { PlusButton(help: addHelp, action: add) }
         }
-        .padding(.bottom, compact ? 12 : 18)
+        .padding(.bottom, compact ? 12 : 16)
+        .uuobToolbar {
+            HStack(spacing: 8) {
+                controls().fixedSize()
+                if let add { PlusButton(help: addHelp, action: add) }
+            }
+        }
     }
 }
 
@@ -425,14 +428,21 @@ func titleText(_ main: String, _ grey: String = "") -> Text {
     Text(main).fontWeight(.bold) + Text(grey.isEmpty ? "" : " \(grey)").fontWeight(.regular).foregroundStyle(Look.text2)
 }
 
-/// The round blue + (New event, New task, Add photos).
+/// A page title's size: 30 bold, 24 in a narrow window.
+enum PageTitle {
+    static func size(compact: Bool) -> CGFloat { compact ? 24 : 30 }
+}
+
+/// The round blue + (New event, New task, Add photos): 32, 30 on the window buttons' line.
 struct PlusButton: View {
     var help = "New"
     let action: () -> Void
     @Environment(\.uuobTint) private var tint
+    @Environment(\.uuobControl) private var control
     var body: some View {
+        let d = control ?? 32
         Button(action: action) {
-            Ico("plus", size: 20, stroke: 2.2).foregroundStyle(.white).frame(width: 36, height: 36).background(tint ?? Look.accent, in: Circle())
+            Ico("plus", size: 16, stroke: 2.2).foregroundStyle(.white).frame(width: d, height: d).background(tint ?? Look.accent, in: Circle())
         }
         .buttonStyle(.plain).uuobHint(help).fixedSize()
     }
@@ -454,15 +464,15 @@ struct DetailSheet<Actions: View, Content: View, Footer: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .uuobFirstLine, spacing: 4) {
-                    Text(title).font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.44)
+                    Text(title).font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
                         .frame(maxWidth: .infinity, alignment: .leading).sheetTitleLine().textSelection(.enabled)
                     actions()
-                    IconButton("close", size: 19, help: "Close (Esc)", edge: .trailing, action: onClose).keyboardShortcut(.cancelAction)
+                    IconButton("close", help: "Close (Esc)", edge: .trailing, action: onClose).keyboardShortcut(.cancelAction)
                 }
                 content()
                 footer()
             }
-            .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.topWithButtons)
+            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topWithButtons)
         }
         .frame(width: sheetWidth(460)).frame(minHeight: 160, maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
@@ -500,14 +510,14 @@ struct EditSheet<Under: View, Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .uuobFirstLine, spacing: 4) {
                     TextField(placeholder, text: $title).textFieldStyle(.plain)
-                        .font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.44)
+                        .font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
                         .sheetTitleLine()
                         .onSubmit { if canSave { onSave() } }
-                    IconButton("close", size: 19, help: "Cancel (Esc)", edge: .trailing, action: onCancel).keyboardShortcut(.cancelAction)
+                    IconButton("close", help: "Cancel (Esc)", edge: .trailing, action: onCancel).keyboardShortcut(.cancelAction)
                 }
-                under().padding(.top, 6).padding(.bottom, 8)
+                under().padding(.top, 4).padding(.bottom, 8)
                 content()
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     if let onDelete, !isNew {
                         Button("Delete", role: .destructive, action: onDelete).buttonStyle(UuobButton(.danger))
                     }
@@ -517,9 +527,10 @@ struct EditSheet<Under: View, Content: View>: View {
                         .buttonStyle(UuobButton(.primary)).disabled(!canSave)
                         .keyboardShortcut(.return, modifiers: .command)
                 }
-                .padding(.top, 18)
+                .padding(.top, 16)
+                .environment(\.uuobControl, SheetTitle.rowButton)
             }
-            .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.topWithButtons)
+            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topWithButtons)
         }
         .frame(width: sheetWidth(460)).frame(maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
@@ -548,23 +559,27 @@ struct EmptyState: View {
     var action: (String, () -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 10) {
-            Ico(icon, size: 28).foregroundStyle(color)
-                .frame(width: 60, height: 60).background(Look.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Text(headline).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.text2)
+        VStack(spacing: 8) {
+            Ico(icon, size: 24).foregroundStyle(color)
+                .frame(width: 48, height: 48).background(Look.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text(headline).font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.text2)
             if let action {
                 Button(action.0, action: action.1).buttonStyle(UuobButton(.primary)).padding(.top, 8)
             }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 56)
+        .frame(maxWidth: .infinity).padding(.vertical, 40)
     }
 }
 
-/// A row of a list (a task): something on the left (a tick), a title (17)
-/// with grey lines under it (`detail`, 13), something on the right. The tick
-/// on the page's edge, 8 points at the right, 11 above and below; a hairline
-/// under it from the title's start (36 with a tick) to the edge. Raised while hovered; a click on the
-/// words runs `action` (opens it).
+/// A row of a list (a task), a Mac's: something on the left (a 20 tick), a
+/// title (16) with grey lines under it (`detail`, 14; 4 under the title, 3 apart), something on the
+/// right; 9 above and below. The tick on the page's edge, centred on the words
+/// while they are a title and one grey line, else on the title's first line;
+/// a hairline under it from the title's start to the edge. Shaded while
+/// hovered, the row's own height and 8 past it sideways; a click on the words
+/// runs `action` (opens it). A button on the left takes the kit's
+/// `RowLeadStyle`: a target 44 wide and the row's full height round the tick,
+/// so a near miss ticks rather than opening.
 struct ItemRow<Leading: View, Detail: View, Trailing: View>: View {
     let title: String
     var done = false
@@ -575,30 +590,79 @@ struct ItemRow<Leading: View, Detail: View, Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     @State private var hover = false
 
+    static var pad: CGFloat { 9 }
+    static var tick: CGFloat { 20 }
+    /// From the tick's left edge to the title.
+    static var textStart: CGFloat { tick + 12 }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            leading().padding(.vertical, 11)
-            HStack(alignment: .top, spacing: 10) {
-                Button(action: action) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(size: 17)).strikethrough(done, color: Look.text3).foregroundStyle(done ? Look.text3 : Look.text)
-                        detail().font(.system(size: 13)).foregroundStyle(Look.text2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+        HStack(alignment: .top, spacing: 12) {
+            Button(action: action) {
+                // 3 between grey lines, 4 under the title (its own 1 more: nothing
+                // extra when a row has no grey line at all).
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 16)).strikethrough(done, color: Look.text3).foregroundStyle(done ? Look.text3 : Look.text)
+                        .padding(.bottom, Self.titleGap - 3)
+                    detail().font(.system(size: 14)).foregroundStyle(Look.text2)
                 }
-                .buttonStyle(.plain)
-                trailing()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 11).padding(.trailing, 8)
-            // As tall as the row (the tick's side may be taller), so the hairline is at its foot.
-            .frame(maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .bottom) { if !last { Rectangle().fill(Look.line).frame(height: 1) } }
+            .buttonStyle(.plain)
+            trailing()
+        }
+        .padding(.vertical, Self.pad).padding(.trailing, 8)
+        .overlay(alignment: .bottom) { if !last && !hover { Rectangle().fill(Look.line).frame(height: 1) } }
+        .padding(.leading, Self.textStart)
+        // The tick: centred on the words (two lines or less) or on the title's
+        // first line; its target the row's height and 44 wide, centred on it.
+        .overlay(alignment: .topLeading) {
+            GeometryReader { g in
+                let text = g.size.height - 2 * Self.pad
+                // A title alone centres on its line (the 1 under it is the grey line's air).
+                let alone = text < Self.titleLine + Self.titleGap
+                let mid = Self.pad + (alone ? Self.titleLine / 2 : text <= Self.twoLines ? text / 2 : Self.titleLine / 2)
+                leading().buttonStyle(RowLeadStyle(mid: mid, height: g.size.height))
+                    .offset(x: Self.tick / 2 - RowLeadStyle.target / 2)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
-        // The tick on the page's edge; the hover shade reaches 8 past it.
-        .background(hover ? Look.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous).inset(by: -8))
-        .onHover { hover = $0 }
+        // The shade: the row's own height (hairline to hairline), 8 past the tick and the text sideways.
+        .background { if hover { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Look.hover).padding(.horizontal, -8) } }
+        .onHover { hover = $0 || title == shotHover }
+        .onAppear { if title == shotHover { hover = true } }
+    }
+
+    /// The title's line (16 points).
+    static var titleLine: CGFloat { textLineHeight(16) }
+    /// From the title to its first grey line (3 between grey lines).
+    static var titleGap: CGFloat { 4 }
+    /// A title and one grey line: the most the tick centres on. Rendered
+    /// lines round up a little; a second grey line adds about 20, far past the slack.
+    static var twoLines: CGFloat { ceil(textLineHeight(16) + titleGap + textLineHeight(14)) + 6 }
+}
+
+/// The height of a line of system text at `size`.
+func textLineHeight(_ size: CGFloat) -> CGFloat {
+    let f = NSFont.systemFont(ofSize: size)
+    return f.ascender - f.descender + f.leading
+}
+
+/// For screenshots: `UUOB_SHOT_HOVER=<title>` shows that row as hovered (read once).
+private let shotHover = ProcessInfo.processInfo.environment["UUOB_SHOT_HOVER"]
+
+/// The control at the head of an `ItemRow` (a tick): drawn as it is, a little
+/// smaller while pressed, at `mid` down a target 44 wide and the row's height,
+/// so a click just beside the circle ticks rather than opening the item.
+struct RowLeadStyle: ButtonStyle {
+    static let target: CGFloat = 44
+    var mid: CGFloat
+    var height: CGFloat
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .position(x: Self.target / 2, y: mid)
+            .frame(width: Self.target, height: height).contentShape(Rectangle())
     }
 }
 
@@ -648,20 +712,22 @@ func tint(_ base: String, _ kind: TintKind) -> Color {
     Palette.mix(base, toward: Palette.bg, 1 - tint(kind).fill)
 }
 
-/// A label over a group of sidebar rows ("CALENDARS"), in line with the rows'
-/// text. `first`: it heads the sidebar, so its capitals (not the line's air
-/// above them) start where a first row's background would, 28 under the
-/// window's buttons.
+/// A label over a group of sidebar rows ("Calendars"), as a Mac's: 12
+/// semibold, grey, in line with the rows' icons, 18 above it and 6 below.
+/// `first`: it heads the sidebar, so its capitals (not the line's air above
+/// them) start where a first row's background would, 24 under the window's buttons.
 struct SidebarLabel: View {
     let text: String
     var first = false
     init(_ text: String, first: Bool = false) { self.text = text; self.first = first }
     private static let capGap: CGFloat = {
-        let f = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let f = NSFont.systemFont(ofSize: 12, weight: .semibold)
         return f.ascender - f.capHeight
     }()
     var body: some View {
-        SectionLabel(text).padding(.leading, 10).padding(.bottom, 4)
-            .padding(.top, first ? -Self.capGap : 0)
+        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.text3).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, SidebarMetrics.inset).padding(.bottom, 6)
+            .padding(.top, first ? -Self.capGap : 18)
     }
 }

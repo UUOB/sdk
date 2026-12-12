@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -164,7 +165,7 @@ internal fun pressScale(source: MutableInteractionSource, to: Float = 0.97f): Fl
 
 enum class BtnKind { Normal, Primary, Danger, Ghost }
 
-/** `.btn`: a pill, 40 tall (50 with `lg`, 32 with `small`), with an icon before its text if given. */
+/** `.btn`: a pill, 40 tall (48 with `lg`, 36 with `small`; each touched in 48), with an icon before its text if given. */
 @Composable
 fun Btn(
   text: String,
@@ -201,15 +202,15 @@ fun Btn(
   }
   Row(
     modifier.scale(k).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-      .height(if (lg) 50.dp else if (small) 32.dp else 40.dp).focusRing(source, Pill.shape).clip(Pill.shape).background(bg)
+      .height(if (lg) 48.dp else if (small) 36.dp else 40.dp).focusRing(source, Pill.shape).clip(Pill.shape).background(bg)
       .clickable(source, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-      .padding(horizontal = if (lg) 26.dp else if (small) 14.dp else 18.dp),
+      .padding(horizontal = if (lg) 24.dp else if (small) 14.dp else 16.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
   ) {
     CompositionLocalProvider(
       LocalContentColor provides fg,
-      androidx.compose.material3.LocalTextStyle provides TextStyle(color = fg, fontSize = if (lg) 17.sp else if (small) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold),
+      androidx.compose.material3.LocalTextStyle provides TextStyle(color = fg, fontSize = if (small) 14.sp else 16.sp, fontWeight = FontWeight.SemiBold),
     ) { content() }
   }
 }
@@ -248,28 +249,28 @@ fun inkShift(icon: String, size: Dp, box: Dp, edge: Edge): Dp {
   return if (edge == Edge.Start) (-(pad + (b.left - half) * k)).dp else (box.value - (pad + (b.right + half) * k)).dp
 }
 
-/** `.icon-btn`: a round 36 button with a grey icon. `edge`: on a row's or toolbar's end or start, its glyph lines up with that edge. */
+/** `.icon-btn`: a round 40 button (touched in 48) with a grey 22 icon. `edge`: on a row's or toolbar's end or start, its glyph lines up with that edge. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun IconBtn(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = Tokens.text2, description: String, edge: Edge = Edge.None) {
   val source = remember { MutableInteractionSource() }
-  val shift = remember(icon, size, edge) { inkShift(icon, size, 36.dp, edge) }
+  val shift = remember(icon, size, edge) { inkShift(icon, size, 40.dp, edge) }
   // What it does, on a long press or with a mouse resting on it; read out as its label.
   TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(description) } }, rememberTooltipState()) {
     // Only the drawing moves: the 36 box (and the 48 it is touched in) stays where it was laid out, on the screen.
     val pressed by source.collectIsPressedAsState()
     Box(
-      modifier.size(36.dp).focusRing(source, CircleShape, shift).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+      modifier.size(40.dp).focusRing(source, CircleShape, shift).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
       contentAlignment = Alignment.Center,
     ) {
-      Box(Modifier.offset(x = shift).size(36.dp).clip(CircleShape).background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent), contentAlignment = Alignment.Center) {
+      Box(Modifier.offset(x = shift).size(40.dp).clip(CircleShape).background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent), contentAlignment = Alignment.Center) {
         Icon24(icon, size = size, tint = tint)
       }
     }
   }
 }
 
-/** `.field`: grey, a hairline, 46 tall, a blue ring while it has the focus. */
+/** `.field`: grey, a hairline, 44 tall, a blue ring while it has the focus. */
 @Composable
 fun WebField(
   value: TextFieldValue,
@@ -277,8 +278,8 @@ fun WebField(
   modifier: Modifier = Modifier,
   placeholder: String = "",
   singleLine: Boolean = true,
-  minHeight: Dp = 46.dp,
-  textStyle: TextStyle = TextStyle(fontSize = 17.sp),
+  minHeight: Dp = 44.dp,
+  textStyle: TextStyle = TextStyle(fontSize = 16.sp),
   keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
   keyboardActions: KeyboardActions = KeyboardActions.Default,
   border: Boolean = true,
@@ -322,8 +323,8 @@ fun WebField(
   modifier: Modifier = Modifier,
   placeholder: String = "",
   singleLine: Boolean = true,
-  minHeight: Dp = 46.dp,
-  textStyle: TextStyle = TextStyle(fontSize = 17.sp),
+  minHeight: Dp = 44.dp,
+  textStyle: TextStyle = TextStyle(fontSize = 16.sp),
   keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
   keyboardActions: KeyboardActions = KeyboardActions.Default,
   border: Boolean = true,
@@ -342,24 +343,36 @@ fun Stack(label: String, modifier: Modifier = Modifier, content: @Composable Col
   }
 }
 
-/** `.check`: a ring, filled in its colour with a tick when on. */
+/** `.check`: a ring, filled in its colour with a tick when on; a checkbox to TalkBack, read as `description`. */
 @Composable
-fun Check(on: Boolean, ring: Color?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun Check(on: Boolean, ring: Color?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, description: String? = null) {
   val source = remember { MutableInteractionSource() }
   val k = pressScale(source, 0.85f)
   val color = ring ?: MaterialTheme.colorScheme.primary
   val fill by animateColorAsState(if (on) color else Color.Transparent, tween(120), label = "check")
   val edge = if (on) color else ring ?: Tokens.text3
+  // 48×48 to the finger (P23), 22 to the layout: the circle stays where it was, and a tap just beside it ticks.
   Box(
-    modifier.scale(k).size(22.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-      .focusRing(source, CircleShape).clip(CircleShape).background(fill).border(1.75.dp, edge, CircleShape)
-      .clickable(source, null, enabled = enabled, onClick = onClick),
+    modifier.layout { m, _ ->
+      val t = 48.dp.roundToPx(); val c = 22.dp.roundToPx()
+      val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(t, t))
+      layout(c, c) { p.place((c - t) / 2, (c - t) / 2) }
+    }
+      // A checkbox to TalkBack, with the app's words for what a tap does ("Mark as done").
+      .toggleable(on, source, null, enabled = enabled, role = Role.Checkbox) { onClick() }
+      .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
     contentAlignment = Alignment.Center,
   ) {
-    if (on) Canvas(Modifier.size(22.dp)) {
-      val u = size.width / 22f
-      val p = androidx.compose.ui.graphics.Path().apply { moveTo(6.5f * u, 11f * u); lineTo(9.5f * u, 14f * u); lineTo(15.5f * u, 8f * u) }
-      drawPath(p, Color.White, style = Stroke(2f * u, cap = StrokeCap.Square, join = StrokeJoin.Miter))
+    Box(
+      Modifier.scale(k).size(22.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        .focusRing(source, CircleShape).clip(CircleShape).background(fill).border(1.75.dp, edge, CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (on) Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 22f
+        val p = androidx.compose.ui.graphics.Path().apply { moveTo(6.5f * u, 11f * u); lineTo(9.5f * u, 14f * u); lineTo(15.5f * u, 8f * u) }
+        drawPath(p, Color.White, style = Stroke(2f * u, cap = StrokeCap.Square, join = StrokeJoin.Miter))
+      }
     }
   }
 }
@@ -388,9 +401,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
   Text(text.uppercase(), modifier, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tokens.text3, letterSpacing = 0.5.sp)
 }
 
-/** `.scrim` + `.sheet`: a card (460 wide at most, 22 of room inside) that pops up over the dimmed screen; a tap outside closes it. */
+/** `.scrim` + `.sheet`: a card (460 wide at most, 20 of room inside) that pops up over the dimmed screen; a tap outside closes it. */
 @Composable
-fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
+fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -443,15 +456,25 @@ fun IconRow(icon: String?, modifier: Modifier = Modifier, last: Boolean = false,
     ) {
       Box(Modifier.width(20.dp).then(if (top) Modifier.padding(top = 10.dp) else Modifier), contentAlignment = Alignment.Center) { if (icon != null) Icon24(icon, size = 19.dp, stroke = 1.8f, tint = tint) }
       ProvideText(MaterialTheme.colorScheme.onSurface) {
-        CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp)) { content() }
+        CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp)) { content() }
       }
     }
     if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.line))
   }
 }
 
+/**
+ * A label over a group of sidebar or drawer rows ("My lists", "Calendars"), as a Mac's: written as given (sentence
+ * case, no capitals, no letter spacing), 14 semibold grey, one line. The caller places it (in line with the rows'
+ * icons, 24 above and 8 below). Headings over groups on a page keep [SectionLabel]'s capitals.
+ */
+@Composable
+fun SidebarLabel(text: String, modifier: Modifier = Modifier) {
+  Text(text, modifier, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tokens.text3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+}
+
 /** A small grey heading over a few rows ("Views"). */
 @Composable
 fun RowsLabel(text: String, modifier: Modifier = Modifier) {
-  Text(text.uppercase(), modifier.padding(top = 18.dp, bottom = 2.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = Tokens.text3)
+  Text(text.uppercase(), modifier.padding(top = 16.dp, bottom = 2.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = Tokens.text3)
 }

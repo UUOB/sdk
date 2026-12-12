@@ -95,9 +95,9 @@ struct SettingsSheet<Extra: View>: View {
                 }
                 extra()
                 Text("\(app.name) \(app.version)").font(.system(size: 12)).foregroundStyle(Look.text3)
-                    .frame(maxWidth: .infinity).padding(.top, 22)
+                    .frame(maxWidth: .infinity).padding(.top, 20)
             }
-            .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.topWithButtons)
+            .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, SheetTitle.topWithButtons)
         }
         // A click outside closes it, as a menu does.
         .uuobClosesOnOutsideClick { dismiss() }

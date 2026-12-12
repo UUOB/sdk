@@ -233,7 +233,7 @@ struct Gate<Content: View>: View {
                 .buttonStyle(UuobButton(.primary))
                 .disabled(!codeOk(code) || busy)
         }
-        .padding(.top, 18)
+        .padding(.top, 16)
     }
 
     private var gate: some View {
@@ -241,20 +241,20 @@ struct Gate<Content: View>: View {
         return VStack(spacing: 0) {
             HStack { Spacer(); UpdateButton(updater: updater) }
             HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Palette.color(app.color)).frame(width: 68, height: 68)
-                    .overlay(Image(systemName: app.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(.white))
+                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Palette.color(app.color)).frame(width: 48, height: 48)
+                    .overlay(Image(systemName: app.symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white))
                 HStack(spacing: 6) { ForEach(0..<3) { _ in Circle().fill(step == .waiting ? Look.accent : Look.text3).frame(width: 6, height: 6) } }
-                UuobLogo(size: 68)
+                UuobLogo(size: 48)
             }
-            .padding(.bottom, 28)
+            .padding(.bottom, 24)
             switch step {
             case .unreachable:
                 title("\(app.name) needs UUOB")
                 lead("\(app.name) has no server of its own. It keeps your \(app.noun) in UUOB, on your own devices, end-to-end encrypted.")
                 lead("Install UUOB on this device and open it.")
                 looking("Looking for UUOB…")
-                Rectangle().fill(Look.line).frame(height: 1).padding(.top, 32).padding(.bottom, 28)
-                Text("Or use UUOB on another device").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.text)
+                Rectangle().fill(Look.line).frame(height: 1).padding(.top, 28).padding(.bottom, 24)
+                Text("Or use UUOB on another device").font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.text)
                 lead("In UUOB there, open Apps, choose Connect with a code, and type the code here.")
                 codeForm
                 errorText
@@ -268,15 +268,15 @@ struct Gate<Content: View>: View {
                 lead("\(app.name) has no server of its own. Your \(app.noun) live in UUOB, on your own devices, end-to-end encrypted.")
                 HStack(spacing: 8) {
                     Circle().fill(Look.ok).frame(width: 8, height: 8)
-                    Text("UUOB is running on \(uuob.client.device() ?? "this device")").font(.system(size: 15)).foregroundStyle(Look.text2)
+                    Text("UUOB is running on \(uuob.client.device() ?? "this device")").font(.system(size: 14)).foregroundStyle(Look.text2)
                 }
-                .padding(.top, 22).padding(.bottom, 14)
+                .padding(.top, 20).padding(.bottom, 14)
                 Button("Connect to UUOB") { connect(withCode: false) }
                     .buttonStyle(UuobButton(.primary, large: true)).environment(\.fillButtons, true)
                 errorText
                 if useCode {
                     codeForm
-                    Text("In UUOB, open Apps and choose Connect with a code.").font(.system(size: 13)).foregroundStyle(Look.text2).padding(.top, 10)
+                    Text("In UUOB, open Apps and choose Connect with a code.").font(.system(size: 12)).foregroundStyle(Look.text2).padding(.top, 10)
                 } else {
                     Button("Use a code instead") { useCode = true }.buttonStyle(UuobButton(.ghost)).padding(.top, 10)
                 }
@@ -285,12 +285,12 @@ struct Gate<Content: View>: View {
         .multilineTextAlignment(.center)
     }
 
-    private func title(_ t: String) -> some View { Text(t).font(.system(size: 34, weight: .bold)).tracking(-0.85).foregroundStyle(Look.text) }
-    private func lead(_ t: String) -> some View { Text(t).font(.system(size: 17)).foregroundStyle(Look.text2).padding(.top, 12).fixedSize(horizontal: false, vertical: true) }
+    private func title(_ t: String) -> some View { Text(t).font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(Look.text) }
+    private func lead(_ t: String) -> some View { Text(t).font(.system(size: 14)).foregroundStyle(Look.text2).padding(.top, 12).fixedSize(horizontal: false, vertical: true) }
     private func looking(_ t: String) -> some View {
-        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(t).font(.system(size: 15)).foregroundStyle(Look.text2) }.padding(.top, 22).padding(.bottom, 14)
+        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(t).font(.system(size: 14)).foregroundStyle(Look.text2) }.padding(.top, 20).padding(.bottom, 14)
     }
     @ViewBuilder private var errorText: some View {
-        if !error.isEmpty { Text(error).font(.system(size: 15)).foregroundStyle(Look.danger).padding(.top, 12) }
+        if !error.isEmpty { Text(error).font(.system(size: 14)).foregroundStyle(Look.danger).padding(.top, 12) }
     }
 }
