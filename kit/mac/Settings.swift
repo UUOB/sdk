@@ -66,10 +66,10 @@ struct SettingsSheet<Extra: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Settings").font(.system(size: 22, weight: .semibold)).tracking(-0.44)
+                HStack(alignment: .uuobFirstLine) {
+                    Text("Settings").font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.44).sheetTitleLine()
                     Spacer()
-                    IconButton("close", size: 19, help: "Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    IconButton("close", size: 19, help: "Close", edge: .trailing) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
                 .padding(.bottom, 4)
                 RowsLabel("All your apps")
@@ -97,11 +97,11 @@ struct SettingsSheet<Extra: View>: View {
                 Text("\(app.name) \(app.version)").font(.system(size: 12)).foregroundStyle(Look.text3)
                     .frame(maxWidth: .infinity).padding(.top, 22)
             }
-            .padding(22)
+            .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.topWithButtons)
         }
         // A click outside closes it, as a menu does.
         .uuobClosesOnOutsideClick { dismiss() }
-        .frame(width: sheetWidth(440)).frame(minHeight: 240, maxHeight: 620)
+        .frame(width: sheetWidth(460)).frame(minHeight: 240, maxHeight: 620)
         .fixedSize(horizontal: false, vertical: true)
         .background(Look.elevated)
         .foregroundStyle(Look.text)

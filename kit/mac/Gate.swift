@@ -170,18 +170,8 @@ struct Gate<Content: View>: View {
         }
     }
 
-    @ViewBuilder private var note: some View {
-        if offline || asking {
-            // The web version's toast: a small pill.
-            Text(offline ? "Waiting for UUOB. Your changes are kept and sent when it’s back." : "Answer in UUOB on one of your devices.")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(offline ? Look.warn : Look.text)
-                .padding(.horizontal, 20).padding(.vertical, 12)
-                .background(Look.elevated, in: Capsule())
-                .overlay(Capsule().strokeBorder(Look.lineStrong))
-                .shadow(color: .black.opacity(0.25), radius: 14, y: 8)
-                .padding(24)
-        }
+    private var note: some View {
+        Toast(text: offline ? "Waiting for UUOB. Your changes are kept and sent when it’s back." : asking ? "Answer in UUOB on one of your devices." : "", warn: offline)
     }
 
     private func handle(_ e: J) {

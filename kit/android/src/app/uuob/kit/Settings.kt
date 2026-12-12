@@ -98,11 +98,8 @@ object UuobSettings {
 @Composable
 fun SettingsSheet(onClose: () -> Unit, week: Boolean = false, content: @Composable ColumnScope.() -> Unit = {}) {
   val app = Uuob.app
-  WebSheet(onClose, padding = 22.dp) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, modifier = Modifier.weight(1f))
-      IconBtn("close", onClose, size = 19.dp, description = "Close")
-    }
+  // The kit's sheet header: the title's caps 22 from the top, the ✕'s glyph on the 22 edge, on the title's line.
+  DetailSheet("Settings", onClose) {
     SettingsGroup("All your apps") {
       val looks = listOf("system", "light", "dark", "oled")
       SettingsRow("Time", icon = "clock", last = !week && UuobSettings.appearance == null) {

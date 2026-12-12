@@ -5,6 +5,8 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateColorAsState
@@ -59,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -159,7 +164,7 @@ internal fun pressScale(source: MutableInteractionSource, to: Float = 0.97f): Fl
 
 enum class BtnKind { Normal, Primary, Danger, Ghost }
 
-/** `.btn`: a pill, 40 tall (50 with `lg`), with an icon before its text if given. */
+/** `.btn`: a pill, 40 tall (50 with `lg`, 32 with `small`), with an icon before its text if given. */
 @Composable
 fun Btn(
   text: String,
@@ -169,39 +174,98 @@ fun Btn(
   lg: Boolean = false,
   icon: String? = null,
   enabled: Boolean = true,
+  small: Boolean = false,
+) = Btn(onClick, modifier, kind, lg, enabled, small) {
+  if (icon != null) Icon24(icon, size = 18.dp, stroke = 2f)
+  Text(text, maxLines = 1)
+}
+
+/** [Btn] with its own content (an icon, text, a second line): the colours and the text size are set for it. */
+@Composable
+fun Btn(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  kind: BtnKind = BtnKind.Normal,
+  lg: Boolean = false,
+  enabled: Boolean = true,
+  small: Boolean = false,
+  content: @Composable RowScope.() -> Unit,
 ) {
   val source = remember { MutableInteractionSource() }
   val k = pressScale(source)
   val (bg, fg) = when (kind) {
     BtnKind.Primary -> MaterialTheme.colorScheme.primary to Color.White
     BtnKind.Danger -> MaterialTheme.colorScheme.error.copy(alpha = if (Colors.dark) 0.14f else 0.1f) to MaterialTheme.colorScheme.error
-    BtnKind.Ghost -> Color.Transparent to MaterialTheme.colorScheme.primary
+    BtnKind.Ghost -> Color.Transparent to Tokens.accentText
     BtnKind.Normal -> Tokens.surface2 to MaterialTheme.colorScheme.onSurface
   }
   Row(
     modifier.scale(k).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-      .height(if (lg) 50.dp else 40.dp).clip(Pill.shape).background(bg)
-      .clickable(source, null, enabled = enabled, onClick = onClick)
-      .padding(horizontal = if (lg) 26.dp else 18.dp),
+      .height(if (lg) 50.dp else if (small) 32.dp else 40.dp).focusRing(source, Pill.shape).clip(Pill.shape).background(bg)
+      .clickable(source, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+      .padding(horizontal = if (lg) 26.dp else if (small) 14.dp else 18.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
   ) {
-    if (icon != null) Icon24(icon, size = 18.dp, stroke = 2f, tint = fg)
-    Text(text, color = fg, fontSize = if (lg) 17.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    CompositionLocalProvider(
+      LocalContentColor provides fg,
+      androidx.compose.material3.LocalTextStyle provides TextStyle(color = fg, fontSize = if (lg) 17.sp else if (small) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold),
+    ) { content() }
   }
 }
 
-/** `.icon-btn`: a round 36 button with a grey icon. */
+/**
+ * The keyboard focus ring (rule 14): 2 wide, 2 outside the control, following its corners.
+ * Put it before the control's `clip`, with the source its `clickable` uses.
+ */
+@Composable
+fun Modifier.focusRing(source: androidx.compose.foundation.interaction.InteractionSource, shape: androidx.compose.ui.graphics.Shape, dx: Dp = 0.dp): Modifier {
+  val focused by source.collectIsFocusedAsState()
+  val color = MaterialTheme.colorScheme.primary
+  return drawWithContent {
+    drawContent()
+    if (focused) {
+      val w = 2.dp.toPx(); val o = 2.dp.toPx() + w / 2
+      val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width + 2 * o, size.height + 2 * o), layoutDirection, this)
+      translate(dx.toPx() - o, -o) { drawOutline(outline, color, style = Stroke(w)) }
+    }
+  }
+}
+
+/** Which side an icon button sits on, so its visible glyph (not its round 36 box) lines up with the edge. */
+enum class Edge { None, Start, End }
+
+/**
+ * How far to move an icon drawn `size` big in a `box`, so its ink (the stroke, not the 24 grid) touches the
+ * box's `edge`: an icon button on a row's end or a toolbar's start then lines up with the text and tiles.
+ */
+fun inkShift(icon: String, size: Dp, box: Dp, edge: Edge): Dp {
+  if (edge == Edge.None) return 0.dp
+  val b = Icons24.path(icon).getBounds()
+  val k = size.value / 24f
+  val half = 0.875f // half the 1.75 stroke, in the icon's 24 grid
+  val pad = (box.value - size.value) / 2f
+  return if (edge == Edge.Start) (-(pad + (b.left - half) * k)).dp else (box.value - (pad + (b.right + half) * k)).dp
+}
+
+/** `.icon-btn`: a round 36 button with a grey icon. `edge`: on a row's or toolbar's end or start, its glyph lines up with that edge. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-fun IconBtn(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = Tokens.text2, description: String) {
+fun IconBtn(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = Tokens.text2, description: String, edge: Edge = Edge.None) {
   val source = remember { MutableInteractionSource() }
+  val shift = remember(icon, size, edge) { inkShift(icon, size, 36.dp, edge) }
   // What it does, on a long press or with a mouse resting on it; read out as its label.
   TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(description) } }, rememberTooltipState()) {
+    // Only the drawing moves: the 36 box (and the 48 it is touched in) stays where it was laid out, on the screen.
+    val pressed by source.collectIsPressedAsState()
     Box(
-      modifier.size(36.dp).clip(CircleShape).clickable(source, null, onClick = onClick).semantics { contentDescription = description },
+      modifier.size(36.dp).focusRing(source, CircleShape, shift).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
       contentAlignment = Alignment.Center,
-    ) { Icon24(icon, size = size, tint = tint) }
+    ) {
+      Box(Modifier.offset(x = shift).size(36.dp).clip(CircleShape).background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent), contentAlignment = Alignment.Center) {
+        Icon24(icon, size = size, tint = tint)
+      }
+    }
   }
 }
 
@@ -240,7 +304,7 @@ fun WebField(
           .clip(Tokens.field)
           .background(if (!border) Color.Transparent else if (focused) MaterialTheme.colorScheme.surface else Tokens.surface2)
           .then(if (border || focused) Modifier.border(1.dp, edge, Tokens.field) else Modifier)
-          .padding(horizontal = if (border) 14.dp else 2.dp, vertical = 12.dp),
+          .padding(horizontal = if (border) 14.dp else 0.dp, vertical = 12.dp),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
       ) {
         if (value.text.isEmpty()) Text(placeholder, Modifier.fillMaxWidth(), style = textStyle, color = Tokens.text3)
@@ -288,7 +352,7 @@ fun Check(on: Boolean, ring: Color?, onClick: () -> Unit, modifier: Modifier = M
   val edge = if (on) color else ring ?: Tokens.text3
   Box(
     modifier.scale(k).size(22.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-      .clip(CircleShape).background(fill).border(1.75.dp, edge, CircleShape)
+      .focusRing(source, CircleShape).clip(CircleShape).background(fill).border(1.75.dp, edge, CircleShape)
       .clickable(source, null, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
@@ -304,9 +368,10 @@ fun Check(on: Boolean, ring: Color?, onClick: () -> Unit, modifier: Modifier = M
 @Composable
 fun WebSwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
   val x by animateDpAsState(if (on) 20.dp else 0.dp, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium), label = "knob")
-  val bg by animateColorAsState(if (on) Colors.ok else if (Colors.dark) Color(0x24FFFFFF) else Color(0x24000000), tween(120), label = "track")
+  val bg by animateColorAsState(if (on) Colors.ok else if (Colors.dark) Color(0x5CFFFFFF) else Color(0x6E000000), tween(120), label = "track")
   // No ripple: it lingered over the track and made the switch feel slow.
-  Box(modifier.size(51.dp, 31.dp).clip(Pill.shape).background(bg).clickable(remember { MutableInteractionSource() }, null) { onChange(!on) }) {
+  val source = remember { MutableInteractionSource() }
+  Box(modifier.size(51.dp, 31.dp).focusRing(source, Pill.shape).clip(Pill.shape).background(bg).toggleable(on, source, null, role = Role.Switch, onValueChange = onChange)) {
     Box(Modifier.offset(x = 2.dp + x, y = 2.dp).size(27.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White))
   }
 }
@@ -323,15 +388,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
   Text(text.uppercase(), modifier, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tokens.text3, letterSpacing = 0.5.sp)
 }
 
-/** `.large-title`. */
+/** `.scrim` + `.sheet`: a card (460 wide at most, 22 of room inside) that pops up over the dimmed screen; a tap outside closes it. */
 @Composable
-fun LargeTitle(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
-  Text(text, modifier, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp, color = color, maxLines = 1)
-}
-
-/** `.scrim` + `.sheet`: a card that pops up over the dimmed screen; a tap outside closes it. */
-@Composable
-fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp = 28.dp, content: @Composable ColumnScope.() -> Unit) {
+fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -365,33 +424,27 @@ fun Empty(glyph: String, headline: String, caption: String, modifier: Modifier =
   }
 }
 
-/** A row with what fills it, left to right (`.row`: 56 tall, a line above). */
-@Composable
-fun WebRow(modifier: Modifier = Modifier, first: Boolean = false, content: @Composable RowScope.() -> Unit) {
-  Column(modifier) {
-    if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.line))
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
-  }
-}
-
 @Composable
 fun ProvideText(color: Color, content: @Composable () -> Unit) = CompositionLocalProvider(LocalContentColor provides color, content = content)
 
 /**
  * A row as the event card draws them (and so the edit window and Settings):
- * a grey icon (or room for one), then the content, at least 46 high, a
- * hairline under it unless it is the last. No boxes: the lines are enough.
+ * a grey icon (19 in a 20 frame; or room for one), then the content (15),
+ * at least 46 high, a hairline under it unless it is the last. No boxes: the
+ * lines are enough. `tint`: the icon's colour (a link's blue).
  */
 @Composable
-fun IconRow(icon: String?, modifier: Modifier = Modifier, last: Boolean = false, top: Boolean = false, content: @Composable RowScope.() -> Unit) {
+fun IconRow(icon: String?, modifier: Modifier = Modifier, last: Boolean = false, top: Boolean = false, tint: Color = Tokens.text2, content: @Composable RowScope.() -> Unit) {
   Column(modifier) {
     Row(
-      Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 2.dp, vertical = 6.dp),
+      Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 6.dp),
       verticalAlignment = if (top) Alignment.Top else Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Box(Modifier.width(20.dp).then(if (top) Modifier.padding(top = 10.dp) else Modifier)) { if (icon != null) Icon24(icon, size = 20.dp, stroke = 1.8f, tint = Tokens.text2) }
-      ProvideText(MaterialTheme.colorScheme.onSurface) { content() }
+      Box(Modifier.width(20.dp).then(if (top) Modifier.padding(top = 10.dp) else Modifier), contentAlignment = Alignment.Center) { if (icon != null) Icon24(icon, size = 19.dp, stroke = 1.8f, tint = tint) }
+      ProvideText(MaterialTheme.colorScheme.onSurface) {
+        CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp)) { content() }
+      }
     }
     if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.line))
   }
@@ -400,5 +453,5 @@ fun IconRow(icon: String?, modifier: Modifier = Modifier, last: Boolean = false,
 /** A small grey heading over a few rows ("Views"). */
 @Composable
 fun RowsLabel(text: String, modifier: Modifier = Modifier) {
-  Text(text.uppercase(), modifier.padding(top = 18.dp, bottom = 2.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = Tokens.text3)
+  Text(text.uppercase(), modifier.padding(top = 18.dp, bottom = 2.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = Tokens.text3)
 }

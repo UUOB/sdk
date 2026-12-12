@@ -68,7 +68,7 @@ fn css_text() -> &'static str {
     ".uuob-gate { padding: 32px 20px; }
          .uuob-gate .title-1 { margin-top: 28px; }
          .uuob-lead { margin-top: 12px; }
-         .uuob-note { padding: 10px 18px; border-radius: 22px; background: alpha(@window_fg_color, 0.08); margin: 16px; }
+         .uuob-note { padding: 12px 20px; border-radius: 999px; background: @dialog_bg_color; border: 1px solid alpha(@window_fg_color, 0.14); box-shadow: 0 8px 28px rgba(0,0,0,0.25); margin: 24px; font-size: 15px; font-weight: 500; }
          .uuob-note.warning { color: @warning_color; }
          .uuob-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background: @success_color; }
          .uuob-code { font-size: 18px; }
@@ -80,8 +80,9 @@ pub const COLORS: [&str; 8] = ["blue", "red", "orange", "yellow", "green", "teal
 
 /// The styles the kit's widgets use; call once. Also gives Libadwaita UUOB's
 /// own colours (ui/tokens.css), light and dark, and the web version's
-/// building blocks as classes: `btn` (`primary`, `danger`, `ghost`, `lg`),
-/// `field`, `segmented`, `card-web`, `section-label`, `large-title`.
+/// building blocks as classes: `btn` (`primary`, `danger`, `ghost`, `lg`, `sm`),
+/// `field`, `segmented`, `section-label`, `large-title`, `sheet-title`, the
+/// popover menu (`web-menu-pop` with `web-menu-item` buttons), `switch` and `check`.
 pub fn style() {
     let display = gtk::gdk::Display::default().expect("display");
     let base = gtk::CssProvider::new();
@@ -93,7 +94,9 @@ pub fn style() {
         let _ = rgb;
         colors.push_str(&format!(".uuob-c-{name} {{ background: @uuob_{name}; color: white; }} .uuob-fg-{name} {{ color: @uuob_{name}; }}\n"));
         // A page tinted with `set_tint`.
-        colors.push_str(&format!(".uuob-tint-{name} button.plus-btn, .uuob-tint-{name} button.btn.primary {{ background: @uuob_{name}; }} .uuob-tint-{name} .uuob-tint-fg {{ color: @uuob_{name}; }}\n"));
+        colors.push_str(&format!(".uuob-tint-{name} button.plus-btn, .uuob-tint-{name} button.btn.primary {{ background: @uuob_{name}; }} .uuob-tint-{name} .uuob-tint-fg {{ color: @uuob_{name}_text; }}\n"));
+        // Text in the colour (≥ 4.5:1 in every look), and a badge in it.
+        colors.push_str(&format!(".uuob-text-{name} {{ color: @uuob_{name}_text; }} .tag.tag-{name} {{ color: @uuob_{name}_text; background: alpha(@uuob_{name}, 0.1); }}\n"));
     }
     base.load_from_string(&format!("{}{colors}{}{}", css_text(), WEB_CSS, scaffold::CSS));
     gtk::style_context_add_provider_for_display(&display, &base, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -152,12 +155,14 @@ const LIGHT: &str = "
 @define-color card_bg_color #ffffff; @define-color headerbar_bg_color #f5f5f7; @define-color headerbar_fg_color #1d1d1f;
 @define-color sidebar_bg_color #ffffff; @define-color sidebar_fg_color #1d1d1f;
 @define-color popover_bg_color #ffffff; @define-color dialog_bg_color #ffffff;
-@define-color accent_bg_color #007aff; @define-color accent_color #007aff; @define-color accent_fg_color #ffffff;
+@define-color accent_bg_color #007aff; @define-color accent_color #0066d6; @define-color accent_fg_color #ffffff;
 @define-color destructive_bg_color #ff3b30; @define-color destructive_color #ff3b30; @define-color success_color #34c759; @define-color error_color #ff3b30;
 @define-color uuob_blue #007aff; @define-color uuob_red #ff3b30; @define-color uuob_orange #ff9500; @define-color uuob_yellow #ffcc00; @define-color uuob_green #34c759; @define-color uuob_teal #30b0c7; @define-color uuob_purple #af52de; @define-color uuob_pink #ff2d55;
-@define-color uuob_surface2 #f0f0f3; @define-color uuob_line rgba(0,0,0,0.08); @define-color uuob_text2 rgba(29,29,31,0.62); @define-color uuob_text3 rgba(29,29,31,0.38);
+@define-color uuob_surface2 #f0f0f3; @define-color uuob_line rgba(0,0,0,0.11); @define-color uuob_text2 rgba(29,29,31,0.72); @define-color uuob_text3 rgba(29,29,31,0.63);
 @define-color uuob_rail #ececf0;
 @define-color uuob_accent #007aff;
+@define-color uuob_red_text #d70015; @define-color uuob_blue_text #0066d6; @define-color uuob_orange_text #c93400; @define-color uuob_yellow_text #8a6b00; @define-color uuob_green_text #1e7b34; @define-color uuob_teal_text #0e7490; @define-color uuob_purple_text #8e3fc0; @define-color uuob_pink_text #d30f45;
+@define-color uuob_seg_on #ffffff; @define-color uuob_switch_off rgba(0,0,0,0.431);
 ";
 
 // Dark: a soft grey, and text a little less bright, so it is gentler on the eyes.
@@ -167,12 +172,14 @@ const DARK: &str = "
 @define-color card_bg_color #2b2b2e; @define-color headerbar_bg_color #1c1c1e; @define-color headerbar_fg_color #e8e8eb;
 @define-color sidebar_bg_color #252528; @define-color sidebar_fg_color #e8e8eb;
 @define-color popover_bg_color #36363a; @define-color dialog_bg_color #252528;
-@define-color accent_bg_color #0a84ff; @define-color accent_color #0a84ff; @define-color accent_fg_color #ffffff;
+@define-color accent_bg_color #0a84ff; @define-color accent_color #5aa5ff; @define-color accent_fg_color #ffffff;
 @define-color destructive_bg_color #ff453a; @define-color destructive_color #ff453a; @define-color success_color #30d158; @define-color error_color #ff453a;
 @define-color uuob_blue #0a84ff; @define-color uuob_red #ff453a; @define-color uuob_orange #ff9f0a; @define-color uuob_yellow #ffd60a; @define-color uuob_green #30d158; @define-color uuob_teal #40c8e0; @define-color uuob_purple #bf5af2; @define-color uuob_pink #ff375f;
-@define-color uuob_surface2 #36363a; @define-color uuob_line rgba(255,255,255,0.08); @define-color uuob_text2 rgba(232,232,235,0.62); @define-color uuob_text3 rgba(232,232,235,0.4);
+@define-color uuob_surface2 #36363a; @define-color uuob_line rgba(255,255,255,0.11); @define-color uuob_text2 rgba(232,232,235,0.74); @define-color uuob_text3 rgba(232,232,235,0.6);
 @define-color uuob_rail #212124;
 @define-color uuob_accent #0a84ff;
+@define-color uuob_red_text #ff776c; @define-color uuob_blue_text #5aa5ff; @define-color uuob_orange_text #ff9f0a; @define-color uuob_yellow_text #ffd60a; @define-color uuob_green_text #30d158; @define-color uuob_teal_text #40c8e0; @define-color uuob_purple_text #d187f2; @define-color uuob_pink_text #ff6e8b;
+@define-color uuob_seg_on #5a5a5e; @define-color uuob_switch_off rgba(255,255,255,0.361);
 ";
 
 // OLED: true black, with near-black cards.
@@ -182,19 +189,20 @@ const OLED: &str = "
 @define-color card_bg_color #111113; @define-color headerbar_bg_color #000000; @define-color headerbar_fg_color #f5f5f7;
 @define-color sidebar_bg_color #0c0c0e; @define-color sidebar_fg_color #f5f5f7;
 @define-color popover_bg_color #1a1a1d; @define-color dialog_bg_color #0c0c0e;
-@define-color accent_bg_color #0a84ff; @define-color accent_color #0a84ff; @define-color accent_fg_color #ffffff;
+@define-color accent_bg_color #0a84ff; @define-color accent_color #5aa5ff; @define-color accent_fg_color #ffffff;
 @define-color destructive_bg_color #ff453a; @define-color destructive_color #ff453a; @define-color success_color #30d158; @define-color error_color #ff453a;
 @define-color uuob_blue #0a84ff; @define-color uuob_red #ff453a; @define-color uuob_orange #ff9f0a; @define-color uuob_yellow #ffd60a; @define-color uuob_green #30d158; @define-color uuob_teal #40c8e0; @define-color uuob_purple #bf5af2; @define-color uuob_pink #ff375f;
-@define-color uuob_surface2 #1a1a1d; @define-color uuob_line rgba(255,255,255,0.08); @define-color uuob_text2 rgba(245,245,247,0.62); @define-color uuob_text3 rgba(245,245,247,0.4);
+@define-color uuob_surface2 #1a1a1d; @define-color uuob_line rgba(255,255,255,0.11); @define-color uuob_text2 rgba(245,245,247,0.62); @define-color uuob_text3 rgba(245,245,247,0.5);
 @define-color uuob_rail #050506;
 @define-color uuob_accent #0a84ff;
+@define-color uuob_red_text #ff776c; @define-color uuob_blue_text #5aa5ff; @define-color uuob_orange_text #ff9f0a; @define-color uuob_yellow_text #ffd60a; @define-color uuob_green_text #30d158; @define-color uuob_teal_text #40c8e0; @define-color uuob_purple_text #d187f2; @define-color uuob_pink_text #ff6e8b;
+@define-color uuob_seg_on #2c2c2e; @define-color uuob_switch_off rgba(255,255,255,0.361);
 ";
 
 /// The web version's elements (ui/tokens.css), as GTK classes.
 const WEB_CSS: &str = "
 window, .background { font-size: 15px; }
-.large-title { font-size: 34px; font-weight: 700; letter-spacing: -0.8px; }
-.web-title { font-size: 22px; font-weight: 600; letter-spacing: -0.4px; }
+.large-title { font-size: 34px; font-weight: 700; letter-spacing: -0.85px; }
 .section-label { font-size: 13px; font-weight: 600; color: @uuob_text3; letter-spacing: 0.5px; }
 .secondary { color: @uuob_text2; }
 .caption-web { font-size: 13px; color: @uuob_text2; }
@@ -210,18 +218,25 @@ button.btn.sm { min-height: 32px; padding: 0 14px; font-size: 14px; }
 button.btn:disabled { opacity: 0.45; }
 button.icon-btn { min-width: 36px; min-height: 36px; padding: 0; border-radius: 999px; background: none; color: @uuob_text2; box-shadow: none; }
 button.icon-btn:hover { background: alpha(@window_fg_color, 0.06); color: @window_fg_color; }
+/* An icon button at a row's or a sheet's edge: its visible glyph (not its round 36) lines up with the inset.
+   (36 − 18) / 2 = 9 to the glyph's box, and the line icons leave about 3 inside that box: 12. */
+button.icon-btn.edge-end, menubutton.icon-btn.edge-end { margin-right: -12px; }
+button.icon-btn.edge-start, menubutton.icon-btn.edge-start { margin-left: -12px; }
+/* A back link (a ghost pill with the back chevron) whose chevron sits on the title's edge: 18 padding + the chevron's 5 inside its 18. */
+button.btn.ghost.edge-start { margin-left: -23px; }
 menubutton.icon-btn > button { min-width: 36px; min-height: 36px; padding: 0; border-radius: 999px; background: none; box-shadow: none; }
 menubutton.icon-btn > button:hover, menubutton.icon-btn > button:checked { background: alpha(@window_fg_color, 0.06); }
 entry.field, .field { min-height: 46px; border-radius: 12px; background: @uuob_surface2; border: 1px solid @uuob_line; padding: 0 14px; font-size: 15px; box-shadow: none; outline: none; }
+entry.field { font-size: 17px; }
 entry.field:focus-within, .field:focus-within { border-color: @accent_bg_color; box-shadow: 0 0 0 4px alpha(@accent_bg_color, 0.16); background: @view_bg_color; }
 entry.field.field-title, entry.field.field-title:focus-within { font-size: 22px; font-weight: 650; background: none; border: 0; box-shadow: none; padding: 0 2px; min-height: 56px; }
-.segmented { padding: 3px; border-radius: 10px; background: @uuob_surface2; }
-.segmented > button { min-height: 0; padding: 5px 14px; border-radius: 8px; font-size: 14px; font-weight: 560; background: none; box-shadow: none; color: @uuob_text2; }
-.segmented > button:checked { background: @view_bg_color; color: @window_fg_color; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-.card-web { background: @card_bg_color; border: 1px solid @uuob_line; border-radius: 18px; }
+.segmented { padding: 3px; border-radius: 10px; background: @uuob_surface2; min-height: 30px; }
+.segmented > button { min-height: 30px; padding: 0 14px; border-radius: 7px; font-size: 14px; font-weight: 560; background: none; box-shadow: none; color: @uuob_text2; }
+.segmented > button:not(:checked):hover { background: alpha(@window_fg_color, 0.06); }
+.segmented > button:checked { background: @uuob_seg_on; color: @window_fg_color; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
 .web-rows > .web-row { min-height: 56px; padding: 14px 18px; }
 .web-rows > .web-row:not(:first-child) { border-top: 1px solid @uuob_line; }
-.web-row-title { font-size: 16px; font-weight: 600; }
+.web-row-title { font-size: 17px; font-weight: 600; }
 /* Rows as the event card draws them: an icon, the content, a hairline under it; no boxes. */
 .icon-row { min-height: 44px; padding: 2px 0; border-bottom: 1px solid @uuob_line; }
 .icon-row.last { border-bottom: none; }
@@ -229,12 +244,58 @@ entry.field.field-title, entry.field.field-title:focus-within { font-size: 22px;
 .icon-row .field, .icon-row entry.field, .icon-row textview.field, .icon-row menubutton.field > button, .icon-row dropdown.field > button { background: transparent; border: none; box-shadow: none; outline: none; }
 .icon-row .field:focus-within { background: @uuob_surface2; }
 .icon-row-title { font-size: 15px; }
-.rows-label { font-size: 12px; font-weight: 600; color: @uuob_text3; letter-spacing: 0.5px; margin-top: 18px; margin-bottom: 2px; }
-toast { background: @dialog_bg_color; color: @window_fg_color; border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 6px 8px 6px 20px; font-size: 15px; font-weight: 500; }
-toast > button.circular { background: none; color: @uuob_text3; min-width: 24px; min-height: 24px; }
+/* A small heading over rows (a sheet's group): the section label, 18 above it. */
+.rows-label { margin-top: 18px; margin-bottom: 2px; }
+/* A heading over a group of a page's list (a day, a month): the section label, 28 above it. */
+.section-head { margin: 28px 0 8px; }
+/* The page's first one: no 28 over it, the toolbar's 18 is the room (`first_section`). */
+.section-head.first { margin-top: 0; }
+/* Toast: 15 medium, 20 by 12, a capsule with a line and a shadow, 24 from the bottom. */
+toast { background: @dialog_bg_color; color: @window_fg_color; border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 12px 10px 12px 20px; margin: 24px; font-size: 15px; font-weight: 500; }
+toast > button.circular { background: none; color: @uuob_text3; min-width: 24px; min-height: 24px; margin: -4px 0; }
+toast .toast-warning { color: @warning_color; }
+/* The switch: 51 by 31 in all, green when on, a round knob of 27. (GTK gives the knob
+   half the width, 23.5; the margin on the side away from the edge lets it reach 27.) */
+/* The keyboard focus ring (P18): 2 wide, 2 outside the control, following its corners.
+   Rows fill their card, so theirs sits 2 inside instead of being cut off by the card. */
+button:focus-visible, menubutton > button:focus-visible, dropdown > button:focus-visible, switch:focus-visible, checkbutton:focus-visible > check { outline: 2px solid alpha(@accent_bg_color, 0.6); outline-offset: 2px; }
+row:focus-visible { outline: 2px solid alpha(@accent_bg_color, 0.6); outline-offset: -2px; }
+/* The off track is 3:1 against the surface it sits on (`uuob_switch_off`). */
+switch { min-width: 47px; min-height: 27px; border-radius: 999px; padding: 2px; background: @uuob_switch_off; border: none; }
+switch:checked { background: @success_color; }
+switch slider { min-width: 23px; min-height: 27px; border-radius: 999px; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.3); margin: 0 -4px 0 0; }
+switch:checked slider { margin: 0 0 0 -4px; }
+/* Checks: round, 20 in all (padding and border included). A check box's, and the tick of a list row (`button.check`, filled when `.done`). */
+checkbutton check { min-width: 14px; min-height: 14px; padding: 3px; border-radius: 999px; }
+button.check { min-width: 16px; min-height: 16px; padding: 0; border-radius: 999px; border: 2px solid alpha(@window_fg_color, 0.35); box-shadow: none; transition: background 220ms, border-color 220ms; }
+button.check:not(.done) { background: none; }
+/* Done: filled, with a white tick in it (12, centred). */
+button.check.done { border-color: transparent; background-image: -gtk-icontheme('object-select-symbolic'); background-size: 12px 12px; background-position: center; background-repeat: no-repeat; color: white; }
+button.check.done.accent-fill { background-color: @accent_bg_color; }
+/* A popover menu: rows 40 high, at least 180 wide. */
+popover.web-menu-pop > contents { background: @uuob_surface2; border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 14px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,0.2); }
+button.web-menu-item { min-height: 40px; min-width: 180px; padding: 0 12px; border-radius: 9px; background: none; box-shadow: none; font-size: 15px; font-weight: 500; }
+button.web-menu-item > label { margin: 0; }
+button.web-menu-item:hover { background: alpha(@window_fg_color, 0.06); }
+/* Colour swatches: 28, 10 apart, a ring round the chosen one. */
+button.swatch { min-width: 28px; min-height: 28px; padding: 0; border-radius: 999px; box-shadow: none; }
+button.swatch.on { box-shadow: 0 0 0 3px @dialog_bg_color, 0 0 0 5px @window_fg_color; }
 .fg-text { color: @window_fg_color; } .fg-text2 { color: @uuob_text2; } .fg-text3 { color: @uuob_text3; } .fg-accent { color: @accent_color; } .fg-danger { color: @destructive_color; }
 dialog.web-sheet sheet, dialog.web-sheet .dialog-contents { background: @dialog_bg_color; }
 dropdown.field > button, menubutton.field > button { background: none; box-shadow: none; border: 0; min-height: 44px; padding: 0; font-weight: 400; }
+/* In a sheet's icon rows a field's text starts on the text column and ends on the trailing edge (no field padding). */
+/* Inline fields keep their text on the column (464 in a sheet) but get 8 of room either side for their focus
+   background and ring: padding 8, pulled back out by a margin of -8. */
+.icon-row menubutton.field, .icon-row dropdown.field, .icon-row button.field, .icon-row entry.field { padding-left: 8px; padding-right: 8px; margin-left: -8px; margin-right: -8px; border-radius: 8px; }
+.icon-row textview.field { padding: 6px 8px; margin-left: -8px; margin-right: -8px; border-radius: 8px; }
+.icon-row menubutton.field > button:focus-visible, .icon-row dropdown.field > button:focus-visible { outline: 2px solid alpha(@accent_bg_color, 0.6); outline-offset: 6px; }
+.icon-row checkbutton { padding: 0; }
+/* A badge by a name (APP, PERSON): 12 semibold, round corners; colour it with `tag-<colour>`. */
+.tag { font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; color: @accent_color; background: alpha(@accent_bg_color, 0.1); }
+/* GTK's own menus (a menu button's) look like the kit's popover menu. */
+popover.menu > contents { background: @uuob_surface2; border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 14px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,0.2); }
+popover.menu modelbutton { min-height: 40px; min-width: 180px; padding: 0 12px; border-radius: 9px; font-size: 15px; font-weight: 500; }
+popover.menu modelbutton:hover { background: alpha(@window_fg_color, 0.06); }
 textview.field { padding: 10px 4px; }
 textview.field > text { background: none; }
 ";
@@ -372,19 +433,73 @@ pub fn icon_setting_row(icon_name: Option<&str>, title: &str, control: &impl IsA
 
 /// A small grey heading over a few rows ("Views").
 pub fn rows_label(text: &str) -> gtk::Label {
-    gtk::Label::builder().label(text.to_uppercase()).xalign(0.0).css_classes(["rows-label"]).build()
+    gtk::Label::builder().label(text.to_uppercase()).xalign(0.0).css_classes(["section-label", "rows-label"]).build()
+}
+
+/// A heading over a group of a page's list, such as a day of tasks or a month
+/// of photos: the section label (13, capitals, grey), 28 above it.
+pub fn section_label(text: &str) -> gtk::Label {
+    gtk::Label::builder().label(text.to_uppercase()).xalign(0.0).css_classes(["section-label", "section-head"]).build()
+}
+
+/// Marks the page's first `section_label` (or takes the mark away): it gets no
+/// 28 above it, since the toolbar's room is already there.
+pub fn first_section(label: &gtk::Label, first: bool) {
+    if first {
+        label.add_css_class("first");
+    } else {
+        label.remove_css_class("first");
+    }
+}
+
+/// A yes/no setting: the kit's switch (51 by 31). Put it in an `icon_setting_row`.
+pub fn switch(on: bool, on_change: impl Fn(bool) + 'static) -> gtk::Switch {
+    let s = gtk::Switch::builder().active(on).valign(gtk::Align::Center).build();
+    s.connect_active_notify(move |s| on_change(s.is_active()));
+    s
+}
+
+/// The calendar colours to pick one from: round swatches, 28 across and 10
+/// apart, the chosen one ringed. `on_pick` gets the colour's name.
+pub fn color_swatches(selected: &str, on_pick: impl Fn(&'static str) + 'static) -> gtk::Box {
+    let row = gtk::Box::builder().spacing(10).margin_top(8).margin_bottom(8).build();
+    let on_pick = Rc::new(on_pick);
+    let all: Rc<std::cell::RefCell<Vec<gtk::Button>>> = Rc::default();
+    for c in COLORS {
+        let b = gtk::Button::builder().tooltip_text(c).css_classes(["swatch", &format!("uuob-c-{c}")]).valign(gtk::Align::Center).build();
+        if c == selected {
+            b.add_css_class("on");
+        }
+        let (f, all2) = (on_pick.clone(), all.clone());
+        b.connect_clicked(move |b| {
+            for o in all2.borrow().iter() {
+                o.remove_css_class("on");
+            }
+            b.add_css_class("on");
+            f(c);
+        });
+        all.borrow_mut().push(b.clone());
+        row.append(&b);
+    }
+    row
+}
+
+/// `Toast`: a short message at the bottom ("Copied", "Saved…"), as every app
+/// shows them (the look is the kit's `toast` style). Add it to the window's
+/// `adw::ToastOverlay`.
+pub fn toast(text: &str) -> adw::Toast {
+    adw::Toast::builder().title(gtk::glib::markup_escape_text(text).as_str()).timeout(5).build()
+}
+
+/// A toast about something that went wrong, its text in the warning colour.
+pub fn warning_toast(text: &str) -> adw::Toast {
+    let label = gtk::Label::builder().label(text).wrap(true).css_classes(["toast-warning"]).build();
+    adw::Toast::builder().custom_title(&label).timeout(5).build()
 }
 
 /// A row with a segmented choice.
 pub fn choice_row(title: &str, options: &[&str], selected: usize, on_select: impl Fn(usize) + 'static) -> gtk::Widget {
     setting_row(title, &segmented(options, selected, on_select))
-}
-
-/// A row with just a line of text (grey), like "No address yet".
-pub fn text_row(text: &str) -> gtk::Widget {
-    let row = gtk::Box::builder().css_classes(["web-row"]).build();
-    row.append(&gtk::Label::builder().label(text).xalign(0.0).hexpand(true).css_classes(["secondary"]).build());
-    row.upcast()
 }
 
 /// A group of Settings (`.group` on the web): a small label, rows on a
@@ -659,42 +774,49 @@ fn arc_to(cr: &gtk::cairo::Context, a: (f64, f64), b: (f64, f64), radius: f64, l
     if sweep { cr.arc(ox, oy, r, s, e) } else { cr.arc_negative(ox, oy, r, s, e) }
 }
 
-/// `.sheet` for a question: a title, a line of text and big pill buttons side
-/// by side, like the web version's confirmations. Each button is
-/// (label, extra classes such as "primary" or "danger", the answer it gives);
-/// `cancel` adds a quiet Cancel below. Present it with `.present(Some(window))`.
+/// `.sheet` for a question: a title, a line of text and the answers as big
+/// full-width buttons, one under the other (`confirm_actions`). Each button is
+/// (label, extra classes such as "primary" or "danger", the answer it gives),
+/// the primary first; `cancel` adds a quiet Cancel last. Present it with
+/// `.present(Some(window))`.
 pub fn confirm_sheet(title: &str, text: &str, buttons: &[(&str, &[&str], &str)], cancel: bool, on_pick: impl Fn(&str) + 'static) -> adw::Dialog {
     let d = adw::Dialog::builder().content_width(460).build();
-    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(28).margin_bottom(28).margin_start(28).margin_end(28).build();
-    col.append(&gtk::Label::builder().label(title).xalign(0.0).wrap(true).css_classes(["web-title"]).build());
-    col.append(&gtk::Label::builder().label(text).xalign(0.0).wrap(true).css_classes(["secondary"]).build());
-    // Side by side when there are two short answers; a column otherwise, so a narrow window stays narrow.
-    let stacked = buttons.len() > 2 || buttons.iter().any(|(l, _, _)| l.chars().count() > 12);
-    let actions = gtk::Box::builder().spacing(10).homogeneous(!stacked).margin_top(14)
-        .orientation(if stacked { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }).build();
+    let col = sheet_column();
+    col.append(&sheet_head(&sheet_title(title), &[], None));
+    col.append(&gtk::Label::builder().label(text).xalign(0.0).wrap(true).margin_top(8).css_classes(["secondary"]).build());
     let on_pick = Rc::new(on_pick);
+    let mut all = vec![];
     for (label, classes, answer) in buttons {
-        let mut all = vec!["lg"];
-        all.extend_from_slice(classes);
-        let b = btn(label, None, &all);
+        let b = btn(label, None, classes);
         let (d, f, answer) = (d.clone(), on_pick.clone(), answer.to_string());
         b.connect_clicked(move |_| {
             d.close();
             f(&answer);
         });
-        actions.append(&b);
+        all.push(b);
     }
-    col.append(&actions);
     if cancel {
-        let c = btn("Cancel", None, &["ghost"]);
+        let c = btn("Cancel", None, &[]);
         let d2 = d.clone();
         c.connect_clicked(move |_| {
             d2.close();
         });
-        col.append(&c);
+        all.push(c);
     }
+    col.append(&confirm_actions(&all));
     d.set_child(Some(&col));
+    no_ring_on_open(&d);
     d
+}
+
+/// A sheet opened with the mouse shows no focus ring on its first button
+/// (the keyboard brings the ring back as soon as it is used).
+pub fn no_ring_on_open(d: &adw::Dialog) {
+    d.connect_map(|d| {
+        if let Some(w) = d.root().and_downcast::<gtk::Window>() {
+            w.set_focus_visible(false);
+        }
+    });
 }
 
 /// `.btn`: a pill with an optional icon before its text. `kind`: "", "primary", "danger", "ghost"; add "lg" for the big one.

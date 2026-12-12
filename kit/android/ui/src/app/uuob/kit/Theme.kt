@@ -54,6 +54,9 @@ object Colors {
   internal var dark by mutableStateOf(false)
   /** Set by AppTheme: dark on true black (OLED) instead of soft grey. */
   internal var oled by mutableStateOf(false)
+  /** The look in use, for an app that shades its own colours (dark covers OLED). */
+  val isDark: Boolean get() = dark
+  val isOled: Boolean get() = oled
   private val light = mapOf(
     "blue" to Color(0xFF007AFF), "red" to Color(0xFFFF3B30), "orange" to Color(0xFFFF9500), "yellow" to Color(0xFFFFCC00),
     "green" to Color(0xFF34C759), "teal" to Color(0xFF30B0C7), "purple" to Color(0xFFAF52DE), "pink" to Color(0xFFFF2D55),
@@ -65,24 +68,41 @@ object Colors {
   /** A calendar colour by the name a record gives it ("blue" when unknown). */
   fun of(name: String?): Color = (if (dark) night else light).let { it[name] ?: it.getValue("blue") }
   val named: Map<String, Color> get() = if (dark) night else light
+  /** Light colours too pale to read as large text (a list's title) get a deeper shade (3:1 on the window); dark keeps [of]. */
+  private val deep = mapOf("orange" to Color(0xFFC93400), "yellow" to Color(0xFFAB8900), "green" to Color(0xFF248A3D), "teal" to Color(0xFF2A9BAF))
+  /** A colour by name for large text (a title in the list's colour): readable on the window in every look. */
+  fun text(name: String?): Color = if (dark) of(name) else deep[name] ?: of(name)
+  /** Light shades for small text (13, a list's name) in a colour: 4.5:1 or more on the window (P21); dark keeps [of]. */
+  private val small = mapOf(
+    "blue" to Color(0xFF006BE0), "red" to Color(0xFFD23128), "orange" to Color(0xFFA35F00), "yellow" to Color(0xFF886D00),
+    "green" to Color(0xFF1E7B34), "teal" to Color(0xFF217A8A), "purple" to Color(0xFF9D49C7), "pink" to Color(0xFFD62647),
+  )
+  /** A colour by name for small text: readable on the window and on cards in every look. */
+  fun small(name: String?): Color = if (dark) of(name) else small[name] ?: small.getValue("blue")
   val ok get() = of("green")
   val warn get() = of("orange")
 }
 
 /** The tokens the screens use beyond Material's colour roles. */
 object Tokens {
-  val radius = 12.dp
-  val radiusLg = 18.dp
   val field = RoundedCornerShape(12.dp)
   val card = RoundedCornerShape(18.dp)
-  /** `--line`: a card's hairline. */
-  val line: Color @Composable get() = if (Colors.dark) Color(0x14FFFFFF) else Color(0x14000000)
+  /** `--line`: a card's hairline, Calendar's hour and column lines: 0.11 (P22). */
+  val line: Color @Composable get() = if (Colors.dark) Color(0x1CFFFFFF) else Color(0x1C000000)
+  /** `--line-strong`: a toast's edge. */
+  val lineStrong: Color @Composable get() = if (Colors.dark) Color(0x24FFFFFF) else Color(0x24000000)
   /** `--surface-2`: fields, the segmented control, secondary buttons. */
   val surface2: Color @Composable get() = if (Colors.oled) Color(0xFF1A1A1D) else if (Colors.dark) Color(0xFF36363A) else Color(0xFFF0F0F3)
   /** `--accent-soft`. */
   val accentSoft: Color @Composable get() = MaterialTheme.colorScheme.primary.copy(alpha = if (Colors.dark) 0.16f else 0.12f)
   val text2: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
   val text3: Color @Composable get() = MaterialTheme.colorScheme.outline
+  /** The accent used as text (links, a blue label): darker in light, lighter in dark, so it reads at 4.5:1. Fills keep `primary`. */
+  val accentText: Color @Composable get() = if (Colors.dark) Color(0xFF5AA5FF) else Color(0xFF0066D6)
+  /** The chosen segment of a segmented control: white in light, lighter than the track in dark and OLED. */
+  val raised: Color @Composable get() = if (Colors.oled) Color(0xFF2C2C2E) else if (Colors.dark) Color(0xFF5A5A5E) else Color.White
+  /** Hairlines and strokes that are drawn, not read (graph edges): the old, fainter text3. */
+  val stroke: Color @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
   val border: BorderStroke @Composable get() = BorderStroke(1.dp, line)
 }
 
@@ -128,7 +148,7 @@ fun AppTheme(@Suppress("UNUSED_PARAMETER") accent: Color, content: @Composable (
       surface = Color(0xFF0C0C0E), onSurface = Color(0xFFF5F5F7), onSurfaceVariant = Color(0x9EF5F5F7),
       surfaceContainerLowest = Color(0xFF000000), surfaceContainerLow = Color(0xFF0C0C0E), surfaceContainer = Color(0xFF111113),
       surfaceContainerHigh = Color(0xFF111113), surfaceContainerHighest = Color(0xFF1A1A1D),
-      outline = Color(0x66F5F5F7), outlineVariant = Color(0x14FFFFFF),
+      outline = Color(0x80F5F5F7), outlineVariant = Color(0x1CFFFFFF),
       error = Color(0xFFFF453A), onError = Color.White,
     )
   } else if (dark) {
@@ -137,10 +157,10 @@ fun AppTheme(@Suppress("UNUSED_PARAMETER") accent: Color, content: @Composable (
       primary = Color(0xFF0A84FF), onPrimary = Color.White, primaryContainer = Color(0x290A84FF), onPrimaryContainer = Color(0xFFE8E8EB),
       secondaryContainer = Color(0x1AFFFFFF), onSecondaryContainer = Color(0xFFE8E8EB),
       background = Color(0xFF1C1C1E), onBackground = Color(0xFFE8E8EB),
-      surface = Color(0xFF252528), onSurface = Color(0xFFE8E8EB), onSurfaceVariant = Color(0x9EE8E8EB),
+      surface = Color(0xFF252528), onSurface = Color(0xFFE8E8EB), onSurfaceVariant = Color(0xBDE8E8EB),
       surfaceContainerLowest = Color(0xFF1C1C1E), surfaceContainerLow = Color(0xFF252528), surfaceContainer = Color(0xFF2B2B2E),
       surfaceContainerHigh = Color(0xFF2B2B2E), surfaceContainerHighest = Color(0xFF36363A),
-      outline = Color(0x66E8E8EB), outlineVariant = Color(0x14FFFFFF),
+      outline = Color(0x99E8E8EB), outlineVariant = Color(0x1CFFFFFF),
       error = Color(0xFFFF453A), onError = Color.White,
     )
   } else {
@@ -148,19 +168,19 @@ fun AppTheme(@Suppress("UNUSED_PARAMETER") accent: Color, content: @Composable (
       primary = Color(0xFF007AFF), onPrimary = Color.White, primaryContainer = Color(0x1F007AFF), onPrimaryContainer = Color(0xFF1D1D1F),
       secondaryContainer = Color(0x14000000), onSecondaryContainer = Color(0xFF1D1D1F),
       background = Color(0xFFF5F5F7), onBackground = Color(0xFF1D1D1F),
-      surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1D1D1F), onSurfaceVariant = Color(0x9E1D1D1F),
+      surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1D1D1F), onSurfaceVariant = Color(0xB81D1D1F),
       surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White,
       surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFF0F0F3),
-      outline = Color(0x611D1D1F), outlineVariant = Color(0x14000000),
+      outline = Color(0xA11D1D1F), outlineVariant = Color(0x1C000000),
       error = Color(0xFFFF3B30), onError = Color.White,
     )
   }
   val base = Typography()
   val type = base.copy(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
+    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp),
+    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp),
+    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.44).sp),
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.44).sp),
     bodyLarge = base.bodyLarge.copy(fontSize = 17.sp, letterSpacing = (-0.2).sp),
     bodyMedium = base.bodyMedium.copy(fontSize = 15.sp, letterSpacing = (-0.1).sp),
     bodySmall = base.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp),

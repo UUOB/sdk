@@ -65,7 +65,7 @@ struct UuobCommands: Commands {
             if let find { Button("Find…", action: find).keyboardShortcut("f") }
         }
         CommandGroup(replacing: .sidebar) {
-            Button("Toggle Sidebar") { NotificationCenter.default.post(name: .uuobToggleSidebar, object: nil) }
+            Button("Toggle sidebar") { NotificationCenter.default.post(name: .uuobToggleSidebar, object: nil) }
                 .keyboardShortcut("s", modifiers: [.control, .command])
             if let refresh { Button("Refresh", action: refresh).keyboardShortcut("r") }
         }
@@ -77,10 +77,10 @@ struct UuobCommands: Commands {
             }
         }
         CommandGroup(before: .sidebar) {
-            Button("Command Palette…") { NotificationCenter.default.post(name: .uuobShowPalette, object: nil) }.keyboardShortcut("k")
+            Button("Command palette…") { NotificationCenter.default.post(name: .uuobShowPalette, object: nil) }.keyboardShortcut("k")
         }
         CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { NotificationCenter.default.post(name: .uuobShowShortcuts, object: nil) }
+            Button("Keyboard shortcuts") { NotificationCenter.default.post(name: .uuobShowShortcuts, object: nil) }
                 .keyboardShortcut("/", modifiers: [.command, .shift])
         }
     }

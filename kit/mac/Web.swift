@@ -12,10 +12,13 @@ import SwiftUI
 extension Color {
     /// A colour for light and one for dark.
     init(light: UInt32, dark: UInt32, alpha: Double = 1) {
-        func rgb(_ v: UInt32) -> NSColor {
+        self.init(light: light, dark: dark, lightAlpha: alpha, darkAlpha: alpha)
+    }
+    init(light: UInt32, dark: UInt32, lightAlpha: Double, darkAlpha: Double) {
+        func rgb(_ v: UInt32, _ alpha: Double) -> NSColor {
             NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: alpha)
         }
-        self.init(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light) })
+        self.init(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark, darkAlpha) : rgb(light, lightAlpha) })
     }
 }
 
@@ -72,14 +75,25 @@ enum Look {
     /// Text: a little less bright on the soft grey, full on black.
     private static var ink: UInt32 { Appearance.shared.oled ? 0xf5f5f7 : 0xe8e8eb }
     static var text: Color { Color(light: 0x1d1d1f, dark: ink) }
-    static var text2: Color { Color(light: 0x1d1d1f, dark: ink, alpha: 0.62) }
-    static var text3: Color { Color(light: 0x1d1d1f, dark: ink, alpha: 0.4) }
-    static let line = Color(light: 0x000000, dark: 0xffffff, alpha: 0.08)
+    /// Grey text: at least 6:1 (text2) and 4.5:1 (text3) on every background of every look.
+    static var text2: Color { Color(light: 0x1d1d1f, dark: ink, lightAlpha: 0.72, darkAlpha: Appearance.shared.oled ? 0.62 : 0.74) }
+    static var text3: Color { Color(light: 0x1d1d1f, dark: ink, lightAlpha: 0.63, darkAlpha: Appearance.shared.oled ? 0.50 : 0.60) }
+    /// Strokes that are drawn, not read (graph edges): the old, fainter grey.
+    static var stroke: Color { Color(light: 0x1d1d1f, dark: ink, alpha: 0.4) }
+    /// Dividers and the calendar's grid: 1.2:1 or more on the page in every look (0.11; OLED is the tightest).
+    static let line = Color(light: 0x000000, dark: 0xffffff, alpha: 0.11)
     static let lineStrong = Color(light: 0x000000, dark: 0xffffff, alpha: 0.14)
     static let hover = Color(light: 0x000000, dark: 0xffffff, alpha: 0.06)
     static let active = Color(light: 0x000000, dark: 0xffffff, alpha: 0.1)
     static let accent = Color(light: 0x007aff, dark: 0x0a84ff)
     static let accentSoft = Color(light: 0x007aff, dark: 0x0a84ff, alpha: 0.16)
+    /// The accent as text (links, a blue label): 4.5:1 or more, also on the
+    /// dark popover (#36363a). Fills keep `accent`.
+    static let accentText = Color(light: 0x0066d6, dark: 0x5aa5ff)
+    /// The chosen segment: white in light, lighter than its track in dark and OLED.
+    static var raised: Color { tone(0xffffff, 0x5a5a5e, 0x2c2c2e) }
+    /// A switch's track when off: 3:1 or more against the card or sheet under it.
+    static let switchOff = Color(light: 0x000000, dark: 0xffffff, lightAlpha: 0x6E / 255, darkAlpha: 0x5C / 255)
     static let danger = Color(light: 0xff3b30, dark: 0xff453a)
     static let dangerSoft = Color(light: 0xff3b30, dark: 0xff453a, alpha: 0.14)
     static let ok = Color(light: 0x34c759, dark: 0x30d158)
@@ -259,8 +273,31 @@ enum Kind { case plain, primary, danger, ghost, quiet }
 /// A sheet's width: `wanted`, but never wider than the window it covers
 /// (less a margin), so a small window keeps its sheets inside it.
 @MainActor func sheetWidth(_ wanted: CGFloat) -> CGFloat {
-    guard let w = NSApp.mainWindow?.frame.width ?? NSApp.windows.first(where: { $0.isVisible })?.frame.width else { return wanted }
+    // The app's own window, not whatever is key while one sheet hands over to
+    // the next (a closing sheet, a hint's panel): those made it 300.
+    let windows = NSApp.windows.filter { $0.isVisible && !$0.isSheet && !($0 is NSPanel) && $0.styleMask.contains(.titled) }
+    guard let w = windows.map(\.frame.width).max() else { return wanted }
     return max(300, min(wanted, w - 24))
+}
+
+/// How far inside its frame an icon's visible stroke starts, on one side:
+/// the button's room around the glyph plus the empty margin in the icon's
+/// 24 grid. A trailing icon button moves out by this much so what you see
+/// lines up with the row's edge (`IconButton(edge:)`, `glyphEdge`).
+func glyphInset(_ icon: String, size: CGFloat, frame: CGFloat = 36, stroke: CGFloat = 1.75, edge: HorizontalEdge) -> CGFloat {
+    let b = svgPath(iconPaths[icon] ?? "").boundingRect
+    let half = stroke * size / 24 / 2
+    let room = (frame - size) / 2
+    return edge == .leading ? room + b.minX * size / 24 - half : room + (24 - b.maxX) * size / 24 - half
+}
+
+extension View {
+    /// Moves an icon (in a `frame`-wide button, or bare with `frame` = size)
+    /// out by its inset, so its visible edge sits on the row's edge.
+    func glyphEdge(_ edge: HorizontalEdge, _ icon: String, size: CGFloat = 20, frame: CGFloat = 36) -> some View {
+        let inset = glyphInset(icon, size: size, frame: frame, edge: edge)
+        return padding(.leading, edge == .leading ? -inset : 0).padding(.trailing, edge == .trailing ? -inset : 0)
+    }
 }
 
 /// `.btn`: a pill, 40 points high (`.lg`: 50), grey, blue, red or just blue text.
@@ -287,7 +324,7 @@ struct UuobButton: ButtonStyle {
         case .plain: (Look.surface2, Look.text)
         case .primary: (accent, .white)
         case .danger: (Look.dangerSoft, Look.danger)
-        case .ghost: (.clear, accent)
+        case .ghost: (.clear, tint ?? Look.accentText)
         case .quiet: (.clear, Look.text2)
         }
         return configuration.label
@@ -332,7 +369,7 @@ struct UuobSwitch: ToggleStyle {
         HStack(spacing: 14) {
             configuration.label
             Spacer(minLength: 0)
-            Capsule().fill(configuration.isOn ? Look.ok : Look.lineStrong)
+            Capsule().fill(configuration.isOn ? Look.ok : Look.switchOff)
                 .frame(width: 51, height: 31)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(.white).frame(width: 27, height: 27).padding(2).shadow(color: .black.opacity(0.3), radius: 2.5, y: 2)
@@ -345,7 +382,10 @@ struct UuobSwitch: ToggleStyle {
 }
 
 /// `.segmented`: a grey track, the chosen one raised.
+/// Segments: one size everywhere, 36 high (a 3 inset track of radius 10,
+/// segments of radius 7 inside it), labels 14 at weight 560.
 struct Segmented: View {
+    static let font = Font(NSFont.systemFont(ofSize: 14, weight: NSFont.Weight(rawValue: 0.265)))
     let options: [(value: String, label: String)]
     @Binding var selection: String
     var stretch = false
@@ -355,11 +395,11 @@ struct Segmented: View {
             ForEach(options, id: \.value) { o in
                 let on = o.value == selection
                 Button { selection = o.value } label: {
-                    Text(o.label).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                    Text(o.label).font(Self.font).lineLimit(1)
                         .foregroundStyle(on ? Look.text : Look.text2)
-                        .padding(.horizontal, stretch ? 6 : 14).padding(.vertical, 5)
-                        .frame(maxWidth: stretch ? .infinity : nil)
-                        .background(on ? Look.elevated : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.horizontal, stretch ? 6 : 14)
+                        .frame(maxWidth: stretch ? .infinity : nil, minHeight: 30, maxHeight: 30)
+                        .background(on ? Look.raised : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .shadow(color: on ? .black.opacity(0.25) : .clear, radius: 1.5, y: 1)
                         .contentShape(Rectangle())
                 }
@@ -383,9 +423,6 @@ extension Segmented {
 
 // MARK: - Pages, groups, rows
 
-/// A page as UUOB's always were: a large title, a grey line about it, the
-/// content in a column no wider than 680 points. With `back`, a link above
-/// the title goes back.
 /// A narrow window (below 600 points): pages take less room at the sides and
 /// a smaller title. `SidebarScaffold` sets it; set it yourself without one.
 private struct CompactKey: EnvironmentKey { static let defaultValue = false }
@@ -396,42 +433,117 @@ extension EnvironmentValues {
     }
 }
 
-struct Page<Content: View, Trailing: View>: View {
+/// Where a page may start when the window's buttons sit over it (no sidebar
+/// or rail beside it): 28 under their foot. 0 when they sit over the sidebar.
+/// `SidebarScaffold` sets it.
+private struct UnderButtonsKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    var uuobUnderButtons: CGFloat {
+        get { self[UnderButtonsKey.self] }
+        set { self[UnderButtonsKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// A page's frame, the same in every app: its column no wider than
+    /// `maxWidth` (nil: as wide as the window) and centred, 28 points at the
+    /// sides, 32 above the title, `bottom` (48) under it; in a narrow window
+    /// (`uuobCompact`) 16 at the sides and 24 above.
+    func pageFrame(maxWidth: CGFloat? = 680, bottom: CGFloat = 48) -> some View {
+        modifier(PageFrame(maxWidth: maxWidth, bottom: bottom))
+    }
+}
+
+struct PageFrame: ViewModifier {
+    let maxWidth: CGFloat?
+    var bottom: CGFloat = 48
     @Environment(\.uuobCompact) private var compact
+    @Environment(\.uuobUnderButtons) private var underButtons
+
+    /// The room at a page's sides.
+    static func side(compact: Bool) -> CGFloat { compact ? 16 : 28 }
+    /// The room above a page's title: its row starts 32 below the window's
+    /// top edge, 24 in a narrow window. With no sidebar or rail beside it the
+    /// window's buttons sit over the page, and the title's capitals start 28
+    /// under them instead (`uuobUnderButtons`).
+    static func top(compact: Bool) -> CGFloat { compact ? 24 : 32 }
+    /// From the top of the title's line to its capitals (`Toolbar`'s 34 or 28 bold).
+    static func titleCapGap(compact: Bool) -> CGFloat {
+        let f = NSFont.systemFont(ofSize: compact ? 28 : 34, weight: .bold)
+        return f.ascender - f.capHeight
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: maxWidth)
+            .padding(.horizontal, Self.side(compact: compact)).padding(.top, max(Self.top(compact: compact), underButtons - Self.titleCapGap(compact: compact))).padding(.bottom, bottom)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// A page as UUOB's always were: the toolbar (a large title, `trailing` at its
+/// right), `lead` in grey under it, the content in a column no wider than 680
+/// points (`pageFrame`). With `back`, a link above the title goes back.
+struct Page<Content: View, Trailing: View>: View {
     let title: String
     var lead: String = ""
     var back: (() -> Void)? = nil
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
 
+    /// The width an always-shown scroll bar takes from the page (0 for overlay scroll bars).
+    @State private var scroller: CGFloat = 0
+    @State private var pageWidth: CGFloat = 0
+    @State private var scrollWidth: CGFloat = 0
+
     var body: some View {
-        ScrollView {
+        ScrollView { VStack(spacing: 0) {
+            // The width the scroll view leaves its page: less than its own when
+            // a scroll bar ("Show scroll bars: Always") stands beside it.
+            GeometryReader { g in Color.clear.preference(key: PageWidthKey.self, value: g.size.width) }.frame(height: 0)
             VStack(alignment: .leading, spacing: 0) {
                 if let back {
                     Button(action: back) { HStack(spacing: 4) { Ico("back", size: 18); Text("Back") } }
-                        .buttonStyle(UuobButton(.ghost)).padding(.leading, -18).padding(.bottom, 12)
+                        .buttonStyle(UuobButton(.ghost)).padding(.leading, -18).glyphEdge(.leading, "back", size: 18, frame: 18).padding(.bottom, 12)
                 }
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: compact ? 26 : 34, weight: .bold)).tracking(-0.85).foregroundStyle(Look.text)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    Spacer()
-                    trailing
-                }
+                Toolbar(title: Text(title).fontWeight(.bold)) { trailing }
                 if !lead.isEmpty {
-                    Text(lead).font(.system(size: 17)).foregroundStyle(Look.text2).padding(.top, 10).frame(maxWidth: 560, alignment: .leading)
+                    Text(lead).font(.system(size: 17)).foregroundStyle(Look.text2).padding(.bottom, 14).frame(maxWidth: 560, alignment: .leading)
                 }
-                content.padding(.top, 14)
+                content
             }
-            .frame(maxWidth: 680)
-            .padding(.horizontal, compact ? 16 : 28).padding(.top, compact ? 40 : 56).padding(.bottom, 48)
-            .frame(maxWidth: .infinity)
-        }
+            .pageFrame(maxWidth: 680)
+            // The scroll bar sits in the right margin, so the page keeps the
+            // same room on both sides of the window.
+            .padding(.trailing, -scroller)
+        } }
+        .background(GeometryReader { g in Color.clear.preference(key: ScrollWidthKey.self, value: g.size.width) })
+        .onPreferenceChange(PageWidthKey.self) { inner in pageWidth = inner }
+        .onPreferenceChange(ScrollWidthKey.self) { outer in scrollWidth = outer }
+        .onChange(of: pageWidth) { scroller = max(0, scrollWidth - pageWidth) }
+        .onChange(of: scrollWidth) { scroller = max(0, scrollWidth - pageWidth) }
         .background(Look.bg)
         .buttonStyle(UuobButton())
         .toggleStyle(UuobSwitch())
         .foregroundStyle(Look.text)
         .navigationBarBackButtonHidden(true)
     }
+}
+
+private struct PageWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+private struct ScrollWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// Parts of a status line ("Offline", "Linux", "UUOB 0.5.0") joined by " · ":
+/// a part never breaks inside, and the dot stays at the end of a line, so a
+/// wrapped line never starts with "·".
+func dotLine(_ parts: [String]) -> String {
+    parts.filter { !$0.isEmpty }.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "\u{00A0}· ")
 }
 
 extension Page where Trailing == EmptyView {
@@ -456,19 +568,21 @@ struct SectionLabel: View {
 /// `.group`: rows on one card with a hairline edge, a line between rows;
 /// a label above it, a note under it. (Like Form's Section, which it replaces.)
 struct Card<Content: View, Header: View, Footer: View>: View {
+    /// The first section of a page: no section gap above it (`.firstSection()`).
+    @Environment(\.uuobFirstSection) private var first
     @ViewBuilder var content: Content
     @ViewBuilder var header: Header
     @ViewBuilder var footer: Footer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            header.padding(.leading, 4)
+            header
             _VariadicView.Tree(Rows()) { content }
                 .background(Look.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Look.line))
-            footer.font(.system(size: 13)).foregroundStyle(Look.text2).padding(.horizontal, 4).padding(.top, 2)
+            footer.font(.system(size: 13)).foregroundStyle(Look.text2).padding(.top, 2)
         }
-        .padding(.top, 28)
+        .padding(.top, first ? 0 : 28)
     }
 
     /// Each child a row: 14 by 18 points of room, at least 56 high, a hairline above all but the first.
@@ -480,6 +594,88 @@ struct Card<Content: View, Header: View, Footer: View>: View {
                     child.padding(.horizontal, 18).padding(.vertical, 14).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 }
             }
+        }
+    }
+}
+
+private struct FirstSectionKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var uuobFirstSection: Bool {
+        get { self[FirstSectionKey.self] }
+        set { self[FirstSectionKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// The page's first card: it starts 18 under the title row, without the
+    /// 28 of room between sections.
+    func firstSection() -> some View { environment(\.uuobFirstSection, true) }
+}
+
+/// A card row led by a tile or a face (a device, an app, a person): the tile
+/// is 36, with 18 of room to its left, above and below, so a row of one or
+/// two lines is 72 high and its text sits centred on the tile. Taller text
+/// (a wrapped line, a third line) starts 18 from the top, level with the
+/// tile's top. `trailing` (buttons, a chevron) is centred on the tile.
+/// Use it as a child of `Card`, which gives the 18 at the sides.
+struct TileRow<Tile: View, Content: View, Trailing: View>: View {
+    var spacing: CGFloat = 14
+    @ViewBuilder var tile: Tile
+    @ViewBuilder var content: Content
+    @ViewBuilder var trailing: Trailing
+
+    init(spacing: CGFloat = 14, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing) {
+        self.spacing = spacing; self.tile = tile(); self.content = content(); self.trailing = trailing()
+    }
+
+    var body: some View {
+        TileRowLayout(spacing: spacing) {
+            tile.frame(width: TileRowLayout.tile, height: TileRowLayout.tile)
+            content.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) { trailing }.fixedSize()
+        }
+        // With the card row's 14: 18 above and below the tile.
+        .padding(.vertical, 4)
+    }
+}
+
+extension TileRow where Trailing == EmptyView {
+    init(spacing: CGFloat = 14, @ViewBuilder tile: () -> Tile, @ViewBuilder content: () -> Content) {
+        self.init(spacing: spacing, tile: tile, content: content, trailing: { EmptyView() })
+    }
+}
+
+/// Tile, text, trailing: the text centred on the tile while it is one or two
+/// lines (up to 44 high), else top-aligned with it.
+struct TileRowLayout: Layout {
+    var spacing: CGFloat = 14
+    static let tile: CGFloat = 36
+    static let twoLines: CGFloat = 44
+
+    private func measure(_ width: CGFloat, _ subviews: Subviews) -> (text: CGSize, trailing: CGSize, textWidth: CGFloat) {
+        let trailing = subviews.count > 2 ? subviews[2].sizeThatFits(.unspecified) : .zero
+        let textWidth = max(0, width - Self.tile - spacing - (trailing.width > 0 ? trailing.width + spacing : 0))
+        let text = subviews.count > 1 ? subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil)) : .zero
+        return (text, trailing, textWidth)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 480
+        let m = measure(width, subviews)
+        let height = m.text.height <= Self.twoLines ? Self.tile : m.text.height
+        return CGSize(width: width, height: max(height, m.trailing.height))
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let m = measure(b.width, subviews)
+        let mid = b.minY + Self.tile / 2
+        subviews[0].place(at: CGPoint(x: b.minX, y: b.minY), proposal: ProposedViewSize(width: Self.tile, height: Self.tile))
+        if subviews.count > 1 {
+            let y = m.text.height <= Self.twoLines ? mid - m.text.height / 2 : b.minY
+            subviews[1].place(at: CGPoint(x: b.minX + Self.tile + spacing, y: y), proposal: ProposedViewSize(width: m.textWidth, height: m.text.height))
+        }
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: b.maxX - m.trailing.width, y: mid - m.trailing.height / 2), proposal: ProposedViewSize(m.trailing))
         }
     }
 }
@@ -528,13 +724,13 @@ struct IconRow<Content: View>: View {
     }
 }
 
-/// A small grey heading over a few rows ("Views").
+/// A small grey heading over a few rows ("Views"): the section label, with
+/// a section's room above it.
 struct RowsLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(0.5).foregroundStyle(Look.text3)
-            .padding(.top, 18).padding(.bottom, 2)
+        SectionLabel(text).padding(.top, 18).padding(.bottom, 2)
     }
 }
 
@@ -560,21 +756,26 @@ struct PlainMenu: View {
 /// `.tag`: "This device", small and blue in a pill.
 struct Tag: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// A palette name ("blue", "teal", "purple"): its badge text on a soft fill, 4.5:1 or more.
+    var color = "blue"
+    init(_ text: String, color: String = "blue") { self.text = text; self.color = color }
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.accent)
-            .padding(.horizontal, 8).padding(.vertical, 2).background(Look.accentSoft, in: Capsule())
+        Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(Palette.badge(color))
+            .padding(.horizontal, 8).padding(.vertical, 2).background(Palette.soft(color), in: Capsule())
+            .fixedSize()
     }
 }
 
 // MARK: - Rows, fields, confirmations
 
 /// A row: what it is on the left, a control on the right (Form's LabeledContent, outside a Form).
+/// `alignment: .firstTextBaseline` for a list of values: the label on their first line.
 struct Trailing<Label: View, Content: View>: View {
+    var alignment: VerticalAlignment = .center
     @ViewBuilder var content: Content
     @ViewBuilder var label: Label
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: alignment, spacing: 14) {
             label
             Spacer(minLength: 0)
             content
@@ -583,9 +784,10 @@ struct Trailing<Label: View, Content: View>: View {
 }
 
 extension Trailing where Label == Text {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, alignment: VerticalAlignment = .center, @ViewBuilder content: () -> Content) {
+        self.alignment = alignment
         self.content = content()
-        self.label = Text(title).font(.system(size: 16, weight: .semibold))
+        self.label = Text(title).font(.system(size: 17, weight: .semibold))
     }
 }
 
@@ -601,7 +803,22 @@ struct UuobField: TextFieldStyle {
             .frame(minHeight: 46)
             .background(focused ? Look.surface : Look.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(focused ? Look.accent : Look.line))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(focused ? Look.accentSoft : .clear, lineWidth: 4).padding(-3))
+            .focusRing(RoundedRectangle(cornerRadius: 12, style: .continuous), on: focused)
+    }
+}
+
+extension View {
+    /// The keyboard focus ring (rule 14): 2 wide, 2 off the control, following
+    /// its shape outwards (`shape` is the control's own), so the corners stay concentric.
+    func focusRing<S: InsettableShape>(_ shape: S, on: Bool, color: Color = Look.accent) -> some View {
+        overlay(shape.inset(by: -3).stroke(on ? color : .clear, lineWidth: 2))
+            .focusEffectDisabled()
+    }
+
+    /// A small value in a box, like a date field's beside it (a time): 22 high, rounded 6, on grey.
+    func valueBox() -> some View {
+        padding(.horizontal, 8).frame(minHeight: 22)
+            .background(Look.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -617,37 +834,13 @@ struct ConfirmSheet: View {
         SheetFrame(title: title, lead: message) {
             EmptyView()
         } buttons: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             Button(action, role: .destructive) {
                 perform()
                 dismiss()
             }
             .buttonStyle(UuobButton(.danger, large: true)).keyboardShortcut(.defaultAction)
-        }
-    }
-}
-
-/// A sheet asking for one line of text (a device's name).
-struct TextSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    @State var text: String
-    let save: (String) -> Void
-
-    var body: some View {
-        SheetFrame(title: title) {
-            TextField("Name", text: $text).textFieldStyle(UuobField()).onSubmit(done)
-        } buttons: {
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Save", action: done).buttonStyle(UuobButton(.primary, large: true)).keyboardShortcut(.defaultAction)
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-    }
-
-    private func done() {
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        save(text)
-        dismiss()
     }
 }
 
@@ -677,6 +870,40 @@ enum Palette {
         }
     }
     static func color(_ name: String) -> Color { let h = hex(name); return Color(light: h.light, dark: h.dark) }
+
+    /// The colour as text (a list's title, a 13-point list name): darker in
+    /// light, so it reads at 4.5:1 or more on the page (#f5f5f7) and on cards.
+    static func text(_ name: String) -> Color {
+        let light: UInt32 = switch name {
+        case "red": 0xd70015
+        case "orange": 0xc93400
+        case "yellow": 0xb25000
+        case "green": 0x1e7b34
+        case "teal": 0x0071a4
+        case "purple": 0x8944ab
+        case "pink": 0xd30f45
+        default: 0x0066d6
+        }
+        return Color(light: light, dark: hex(name).dark)
+    }
+
+    /// A badge's text on `soft(name)`: 4.5:1 or more on a card or sheet, in every look.
+    static func badge(_ name: String) -> Color {
+        let (light, dark): (UInt32, UInt32) = switch name {
+        case "red": (0xcc0014, 0xff918b)
+        case "orange": (0xc93400, 0xffa922)
+        case "yellow": (0xb25000, 0xffd60a)
+        case "green": (0x1e7b34, 0x45d669)
+        case "teal": (0x0071a4, 0x53cee3)
+        case "purple": (0x8944ab, 0xd99ef7)
+        case "pink": (0xc80e42, 0xff89a1)
+        default: (0x0066d6, 0x6eb6ff)
+        }
+        return Color(light: light, dark: dark)
+    }
+
+    /// A badge's soft fill.
+    static func soft(_ name: String) -> Color { let h = hex(name); return Color(light: h.light, dark: h.dark, lightAlpha: 0.12, darkAlpha: 0.16) }
 
     /// `color-mix(in srgb, <name>, <toward> t)`, light and dark: `toward` is (light, dark) too.
     static func mix(_ name: String, toward: (UInt32, UInt32), _ t: Double) -> Color {
@@ -728,88 +955,95 @@ struct Check: View {
 
 /// A button with just an icon (`.icon-btn`).
 /// Every one says what it does on hover (`help`, with its shortcut: "Delete (⌘⌫)").
+/// `edge`: the row's last (or first) control, its glyph moved onto the row's edge.
 struct IconButton: View {
     let icon: String
     var size: CGFloat = 20
     var help: String
+    var edge: HorizontalEdge? = nil
     let action: () -> Void
-    init(_ icon: String, size: CGFloat = 20, help: String, action: @escaping () -> Void) {
+    init(_ icon: String, size: CGFloat = 20, help: String, edge: HorizontalEdge? = nil, action: @escaping () -> Void) {
         self.icon = icon
         self.size = size
         self.help = help
+        self.edge = edge
         self.action = action
     }
     var body: some View {
-        Button(action: action) { Ico(icon, size: size) }.buttonStyle(IconButtonStyle()).uuobHint(help)
+        let b = Button(action: action) { Ico(icon, size: size) }.buttonStyle(IconButtonStyle()).uuobHint(help)
+        if let edge { b.glyphEdge(edge, icon, size: size) } else { b }
     }
 }
 
-/// A pill button with an icon before its text (`.btn` with an Icon).
-struct IconLabel: View {
-    let icon: String
-    let text: String
-    init(_ icon: String, _ text: String) {
-        self.icon = icon
-        self.text = text
-    }
-    var body: some View { HStack(spacing: 8) { Ico(icon, size: 18, stroke: 2); Text(text) } }
+/// A sheet's 22 point title: where its cap top sits, so the room above it
+/// can be 22 to the letters (like the 22 at its left), not to its line box.
+enum SheetTitle {
+    static let size: CGFloat = 22
+    static let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+    /// From the top of the title's line to the top of its capitals.
+    static var gap: CGFloat { font.ascender - font.capHeight }
+    /// From the top of the line to the middle of the capitals (where header buttons centre).
+    static var capMid: CGFloat { gap + font.capHeight / 2 }
+    /// The room above a title alone.
+    static var top: CGFloat { 22 - gap }
+    /// The room above a title row whose 36 point buttons centre on its first line.
+    static var topWithButtons: CGFloat { top - max(0, 18 - capMid) }
 }
 
-/// `label.stack`: a small grey label above its field.
-struct Stack<Content: View>: View {
-    let label: String
-    @ViewBuilder var content: Content
-    init(_ label: String, @ViewBuilder content: () -> Content) {
-        self.label = label
-        self.content = content()
+extension VerticalAlignment {
+    private enum FirstLine: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
     }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Look.text2)
-            content
-        }
+    /// The middle of a sheet title's first line: its ✕ and edit buttons centre on it.
+    static let uuobFirstLine = VerticalAlignment(FirstLine.self)
+}
+
+extension View {
+    /// This (a sheet's title) sets the first-line guide: the middle of its capitals.
+    func sheetTitleLine() -> some View {
+        alignmentGuide(.uuobFirstLine) { d in d[.firstTextBaseline] - SheetTitle.font.capHeight / 2 }
     }
 }
 
-/// `.large-title`.
-struct LargeTitle: View {
-    let text: String
-    var color: Color = Look.text
-    init(_ text: String, color: Color = Look.text) {
-        self.text = text
-        self.color = color
-    }
-    var body: some View { Text(text).font(.system(size: 34, weight: .bold)).tracking(-0.85).foregroundStyle(color).lineLimit(1) }
-}
-
-/// `.sheet`: a title, an optional line, the content, then the buttons side by side.
-struct SheetFrame<Content: View, Buttons: View>: View {
+/// `.sheet`: maybe a picture (`art`: an app's tile, a tick), a title, an
+/// optional line, the content, then the buttons one under another, full
+/// width and 50 high, the main one first (an "ask" sheet). 22 points of
+/// room (to the title's capitals at the top), 460 wide.
+struct SheetFrame<Art: View, Content: View, Buttons: View>: View {
     let title: String
     var lead: String? = nil
     var center = false
+    @ViewBuilder var art: Art
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
 
     var body: some View {
         VStack(alignment: center ? .center : .leading, spacing: 14) {
+            if Art.self != EmptyView.self { art.padding(.top, SheetTitle.gap) }
             if !title.isEmpty {
                 Text(title).font(.system(size: 22, weight: .semibold)).tracking(-0.44).multilineTextAlignment(center ? .center : .leading)
             }
             if let lead { Text(lead).font(.system(size: 17)).foregroundStyle(Look.text2).multilineTextAlignment(center ? .center : .leading).fixedSize(horizontal: false, vertical: true) }
             content
-            HStack(spacing: 10) {
+            VStack(spacing: 10) {
                 buttons
             }
             .environment(\.fillButtons, true)
-            .padding(.top, 8)
+            .padding(.top, 4)
         }
-        .padding(28)
+        .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, SheetTitle.top)
         .frame(width: sheetWidth(460))
         .background(Look.elevated)
         .foregroundStyle(Look.text)
         .buttonStyle(UuobButton(large: true))
         .toggleStyle(UuobSwitch())
         .textFieldStyle(UuobField())
+    }
+}
+
+extension SheetFrame where Art == EmptyView {
+    init(title: String, lead: String? = nil, center: Bool = false, @ViewBuilder content: () -> Content, @ViewBuilder buttons: () -> Buttons) {
+        self.init(title: title, lead: lead, center: center, art: { EmptyView() }, content: content, buttons: buttons)
     }
 }
 
@@ -833,28 +1067,59 @@ struct ChoiceSheet: View {
                     }
                     .buttonStyle(UuobButton(c.1, large: true))
                 }
-            }
-            if cancel {
-                Button("Cancel") { dismiss() }.buttonStyle(UuobButton(.ghost)).keyboardShortcut(.cancelAction)
-                    .padding(.top, -14).padding(.bottom, 20)
+                if cancel {
+                    Button("Cancel") { dismiss() }.buttonStyle(UuobButton(large: true)).keyboardShortcut(.cancelAction)
+                }
             }
         }
         .background(Look.elevated)
     }
 }
 
-/// The empty look of a list or a day (`.empty`): a big glyph, a line, a caption.
-struct Empty: View {
-    let glyph: String
-    let headline: String
-    let caption: String
+/// `.toast`: a short message in a pill, centred 24 points above the window's
+/// foot ("Copied", "Waiting for UUOB…"); `warn` in the warning colour.
+/// Nothing while the text is empty. Put it in an overlay at the bottom.
+struct Toast: View {
+    let text: String
+    var warn = false
     var body: some View {
-        VStack(spacing: 6) {
-            Text(glyph).font(.system(size: 44))
-            Text(headline).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.text2)
-            Text(caption).font(.system(size: 13)).foregroundStyle(Look.text2).multilineTextAlignment(.center)
+        if !text.isEmpty {
+            Text(text).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(warn ? Look.warn : Look.text)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .background(Look.elevated, in: Capsule())
+                .overlay(Capsule().strokeBorder(Look.lineStrong))
+                .shadow(color: .black.opacity(0.25), radius: 14, y: 8)
+                .padding(.horizontal, 24).padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        .frame(maxWidth: .infinity).padding(.top, 60)
+    }
+}
+
+/// The palette's colours to choose one from (a list's, a calendar's): 28
+/// points each, 10 apart, the chosen one ringed; each says its name on hover.
+struct ColorSwatches: View {
+    @Binding var selection: String
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Palette.names, id: \.self) { c in
+                Button { selection = c } label: {
+                    Circle().fill(Palette.color(c)).frame(width: 28, height: 28)
+                        .overlay(Circle().strokeBorder(Look.elevated, lineWidth: c == selection ? 3 : 0))
+                        .overlay(Circle().strokeBorder(Look.text2, lineWidth: c == selection ? 2 : 0).padding(-4))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SwatchPress()).uuobHint(c)
+            }
+        }
+    }
+
+    /// A swatch shrinks a little while pressed.
+    private struct SwatchPress: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.scaleEffect(configuration.isPressed ? 0.94 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
     }
 }
 

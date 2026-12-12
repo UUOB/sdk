@@ -349,7 +349,7 @@ impl Gate {
 /// is published at `feed`. On Linux the app is updated with the system's
 /// packages, so it says so instead of installing.
 pub fn update_button(feed: &'static str, version: String) -> gtk::Button {
-    let b = gtk::Button::builder().css_classes(["suggested-action", "pill"]).visible(false).build();
+    let b = gtk::Button::builder().css_classes(["btn", "primary", "sm"]).valign(gtk::Align::Center).visible(false).build();
     let shown = b.clone();
     glib::spawn_future_local(async move {
         let v = version.clone();
@@ -402,9 +402,7 @@ pub fn settings_dialog(info: &AppInfo, client: &Client, week: bool, groups: Vec<
             });
         }
     };
-    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(22).margin_bottom(22).margin_start(22).margin_end(22).build();
-    let head = gtk::Box::builder().build();
-    head.append(&gtk::Label::builder().label("Settings").xalign(0.0).hexpand(true).css_classes(["web-title"]).build());
+    let col = crate::sheet_column();
     let close = icon_btn("close", 19, "Close");
     {
         let d = dialog.clone();
@@ -412,8 +410,7 @@ pub fn settings_dialog(info: &AppInfo, client: &Client, week: bool, groups: Vec<
             d.close();
         });
     }
-    head.append(&close);
-    col.append(&head);
+    col.append(&crate::sheet_head(&crate::sheet_title("Settings"), &[], Some(&close)));
     let mut all_rows = vec![];
     let s = set.clone();
     all_rows.push(icon_setting_row(Some("clock"), "Time", &segmented(&["14:30", "2:30 PM"], hour12(client) as usize, move |i| s(serde_json::json!({ "hour12": i == 1 })))).upcast());
@@ -440,6 +437,7 @@ pub fn settings_dialog(info: &AppInfo, client: &Client, week: bool, groups: Vec<
     dialog.set_child(Some(&scroll));
     // A click outside closes it, as a menu does.
     crate::close_on_outside_click(&dialog);
+    crate::no_ring_on_open(&dialog);
     dialog
 }
 

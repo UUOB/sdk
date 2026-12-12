@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -187,35 +189,30 @@ fun Gate(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
       content()
       val note = if (offline) "Waiting for UUOB. Your changes are kept and sent when it’s back." else if (asking) "Answer in UUOB on one of your devices." else null
-      if (note != null) {
-        Surface(
-          shape = RoundedCornerShape(22.dp), tonalElevation = 6.dp, shadowElevation = 6.dp,
-          modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
-        ) {
-          Text(note, Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = if (offline) Colors.warn else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-        }
-      }
+      if (note != null) Toast(note, Modifier.align(Alignment.BottomCenter).safeDrawingPadding(), warn = offline)
     }
     return
   }
   if (step == Step.Checking) return
 
-  Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+  BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    val narrow = maxWidth < Narrow
     Column(
-      Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
+      Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 40.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      // The page title's size (28 on a phone).
+      val Title = @Composable { text: String -> Text(text, fontSize = if (narrow) 28.sp else 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.85).sp, textAlign = TextAlign.Center) }
       AppAndUuob(app, busy = step == Step.Waiting)
       Spacer(Modifier.height(28.dp))
       val codeForm: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-          OutlinedTextField(
-            code, { code = it }, Modifier.weight(1f), singleLine = true,
-            placeholder = { Text("42-amber-river-falcon") },
+          WebField(
+            code, { code = it }, Modifier.weight(1f), placeholder = "42-amber-river-falcon",
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (codeOk(code) && !busy) connect(true) }),
           )
-          Button(onClick = { connect(true) }, enabled = codeOk(code) && !busy, modifier = Modifier.height(56.dp)) { Text(if (busy) "Connecting…" else "Connect") }
+          Btn(if (busy) "Connecting…" else "Connect", { connect(true) }, kind = BtnKind.Primary, enabled = codeOk(code) && !busy)
         }
       }
       when (step) {
@@ -223,29 +220,29 @@ fun Gate(content: @Composable () -> Unit) {
           Title("${app.name} needs UUOB")
           Lead("Install UUOB on this device and open it.")
           Looking("Looking for UUOB…")
-          OutlinedButton(onClick = { Uuob.open(ctx, "connect") }, Modifier.fillMaxWidth().height(52.dp)) { Text("Open UUOB") }
-          HorizontalDivider(Modifier.padding(top = 32.dp, bottom = 28.dp))
-          Text("Or use UUOB on another device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+          Btn("Open UUOB", { Uuob.open(ctx, "connect") }, Modifier.fillMaxWidth(), lg = true)
+          Box(Modifier.padding(top = 32.dp, bottom = 28.dp).fillMaxWidth().height(1.dp).background(Tokens.line))
+          Text("Or use UUOB on another device", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
           codeForm()
           Error(error)
         }
         Step.Waiting -> {
           Title("Allow it in UUOB")
           Looking("Waiting for your answer…")
-          OutlinedButton(onClick = { client.cancelConnect(); connecting?.cancel(); step = Step.Connect }, Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel") }
+          Btn("Cancel", { client.cancelConnect(); connecting?.cancel(); step = Step.Connect }, Modifier.fillMaxWidth(), lg = true)
         }
         else -> {
           Title("Connect ${app.name}")
           Row(Modifier.padding(top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(Colors.ok))
-            Text("  UUOB is running on ${client.device() ?: "this device"}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("  UUOB is running on ${client.device() ?: "this device"}", fontSize = 15.sp, color = Tokens.text2)
           }
-          Button(onClick = { connect(false) }, Modifier.fillMaxWidth().height(52.dp)) { Text("Connect to UUOB") }
+          Btn("Connect to UUOB", { connect(false) }, Modifier.fillMaxWidth(), kind = BtnKind.Primary, lg = true)
           Error(error)
           if (useCode) {
             codeForm()
           } else {
-            TextButton(onClick = { useCode = true }, Modifier.padding(top = 18.dp)) { Text("Use a code instead") }
+            Btn("Use a code instead", { useCode = true }, Modifier.padding(top = 10.dp), kind = BtnKind.Ghost)
           }
         }
       }
@@ -254,23 +251,19 @@ fun Gate(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Title(text: String) =
-  Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-
-@Composable
 private fun Lead(text: String) =
-  Text(text, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+  Text(text, Modifier.padding(top = 12.dp), fontSize = 17.sp, color = Tokens.text2, textAlign = TextAlign.Center)
 
 @Composable
 private fun Error(text: String) {
-  if (text.isNotEmpty()) Text(text, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+  if (text.isNotEmpty()) Text(text, Modifier.padding(top = 12.dp), fontSize = 15.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
 }
 
 @Composable
 private fun Looking(text: String) =
   Row(Modifier.padding(top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-    Text("  $text", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("  $text", fontSize = 15.sp, color = Tokens.text2)
   }
 
 /** The app's tile, three dots, UUOB's logo. The dots blink while waiting. */

@@ -14,8 +14,25 @@ use crate::{btn, icon, icon_btn};
 
 pub(crate) const CSS: &str = "
 .sidebar-col { background: @uuob_rail; }
+/* The sidebar's and the rail's top (under the header bar) and sides: the same in every app. */
+/* P19, less forehead: the header bars over the sidebar and the content are 28 high (the window
+   buttons, 24, centre 14 down), so the page's title row starts 32 down on a wide window (29 on a
+   narrow one: it stays under the header bar's buttons) and the sidebar's first row centres on it. */
+.sidebar-col headerbar, .sidebar-peek headerbar, .scaffold-content toolbarview > .top-bar headerbar { min-height: 28px; padding-top: 0; padding-bottom: 0; }
+.sidebar-col headerbar > windowhandle > box, .sidebar-peek headerbar > windowhandle > box, .scaffold-content toolbarview > .top-bar headerbar > windowhandle > box { min-height: 28px; padding-top: 0; padding-bottom: 0; }
+.sidebar-col headerbar button, .sidebar-col headerbar menubutton > button, .scaffold-content toolbarview > .top-bar headerbar button, .scaffold-content toolbarview > .top-bar headerbar menubutton > button { min-height: 24px; min-width: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
+.sidebar-inner { padding: 5px 12px 12px; }
+.rail-inner { padding-top: 5px; }
+/* narrow: the title row is lower (28) and smaller (36 high, from 33), so the rail starts right under
+   a header bar 2 lower than the content's: its first item (40) then centres on the title row (50.5) */
+.sidebar-col.rail.narrow .rail-inner { padding-top: 0; }
+.sidebar-col.rail.narrow headerbar, .sidebar-col.rail.narrow headerbar > windowhandle > box { min-height: 26px; }
+.sidebar-col headerbar, .sidebar-peek headerbar { background: none; box-shadow: none; }
 .sidebar-col.rail { min-width: 64px; }
 .sidebar-peek { box-shadow: 0 0 24px rgba(0,0,0,0.3); }
+/* Under the narrow peek sidebar: the page dimmed, so the sidebar reads as on top (a click on it closes the peek). */
+button.peek-dim { background: rgba(0,0,0,0.32); border-radius: 0; box-shadow: none; border: none; }
+button.peek-dim:hover, button.peek-dim:active { background: rgba(0,0,0,0.32); }
 button.sidebar-row { min-height: 36px; padding: 0 10px; border-radius: 10px; background: none; box-shadow: none; }
 button.sidebar-row:hover { background: alpha(@window_fg_color, 0.06); }
 button.sidebar-row.selected { background: alpha(@window_fg_color, 0.1); }
@@ -25,16 +42,29 @@ button.rail-btn { min-width: 40px; min-height: 40px; padding: 0; border-radius: 
 button.rail-btn:hover { background: alpha(@window_fg_color, 0.06); }
 button.rail-btn.selected { background: alpha(@window_fg_color, 0.1); color: @window_fg_color; }
 .toolbar-title { font-size: 34px; font-weight: 700; letter-spacing: -0.85px; }
-.toolbar-title.compact { font-size: 26px; }
+.toolbar-title.compact, .page-column.narrow .toolbar-title { font-size: 28px; }
+.page-toolbar { margin-bottom: 18px; }
+.page-toolbar.compact, .page-column.narrow .page-toolbar { margin-bottom: 12px; }
+/* The page column (`page_column`): 28 at the sides, 48 at the bottom; 16 in a narrow window.
+   The header bar above it makes up the rest of the title's room from the window's top. */
+.page-column { padding: 3px 28px 48px; }
+.page-column.narrow { padding: 0 16px 48px; }
 button.plus-btn { min-width: 36px; min-height: 36px; padding: 0; border-radius: 999px; background: @uuob_accent; color: white; }
-.sheet-title { font-size: 22px; font-weight: 600; letter-spacing: -0.4px; }
-entry.sheet-title-edit { font-size: 22px; font-weight: 600; background: none; border: none; box-shadow: none; outline: none; padding: 0; min-height: 40px; }
+/* hover: lighter, over whatever tint the app gives it */
+button.plus-btn:hover { background-image: linear-gradient(alpha(white, 0.14), alpha(white, 0.14)); }
+.sheet-title { font-size: 22px; font-weight: 600; letter-spacing: -0.44px; }
+/* A sheet's title: its first line centred on the 36 buttons beside it (`sheet_head`). */
+.sheet-head > .sheet-title { margin-top: 4px; }
+entry.sheet-title-edit { font-size: 22px; font-weight: 600; letter-spacing: -0.44px; background: none; border: none; box-shadow: none; outline: none; padding: 0; min-height: 40px; }
 .empty-tile { min-width: 60px; min-height: 60px; border-radius: 18px; background: @uuob_surface2; }
 .empty-headline { font-size: 17px; font-weight: 600; color: @uuob_text2; }
-.item-row { padding: 10px; border-radius: 10px; border-bottom: 1px solid @uuob_line; }
-.item-row.last { border-bottom: none; }
+.empty-detail { font-size: 15px; color: @uuob_text2; }
+.item-row { border-radius: 10px; }
 .item-row:hover { background: alpha(@window_fg_color, 0.04); }
-.item-title { font-size: 16px; }
+.item-line { padding: 11px 8px; }
+.item-lead { margin-top: 2px; }
+.item-divider { background: @uuob_line; min-height: 1px; }
+.item-title { font-size: 17px; }
 .item-title.done { color: @uuob_text3; text-decoration: line-through; }
 .item-detail { font-size: 13px; color: @uuob_text2; }
 .key-cap { font-size: 14px; font-weight: 500; color: @uuob_text2; background: @uuob_surface2; border-radius: 6px; padding: 2px 8px; }
@@ -58,11 +88,14 @@ pub struct SidebarScaffold {
     close: Rc<dyn Fn()>,
     footer: gtk::Box,
     rail_footer: gtk::Box,
+    header_start: gtk::Box,
     apply: Rc<dyn Fn()>,
 }
 
 impl SidebarScaffold {
-    /// `app`: the app's id, for where the folded state is kept.
+    /// `app`: the app's id, for where the folded state is kept. `sidebar` and
+    /// `rail` are just their rows: the scaffold gives them the header bar on
+    /// top, their top and side room, and scrolls them.
     pub fn new(app: &str, sidebar: &impl IsA<gtk::Widget>, rail: &impl IsA<gtk::Widget>, content: &impl IsA<gtk::Widget>) -> SidebarScaffold {
         let dir = glib::user_config_dir().join(format!("app.uuob.{app}"));
         let file = dir.join("sidebar-folded");
@@ -77,10 +110,20 @@ impl SidebarScaffold {
         let peek = Rc::new(Cell::new(false));
 
         let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(false).css_classes(["sidebar-col", "expanded"]).build();
+        // The sidebar's header bar, level with the content's (the window's
+        // buttons are on the content's side); `set_header` puts a button in it.
+        let header = adw::HeaderBar::builder().show_title(false).show_end_title_buttons(false).build();
+        let header_start = gtk::Box::builder().spacing(6).build();
+        header.pack_start(&header_start);
+        column.append(&header);
+        let side_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["sidebar-inner"]).build();
+        side_inner.append(sidebar);
+        let rail_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["rail-inner"]).build();
+        rail_inner.append(rail);
         let stack = gtk::Stack::builder().vexpand(true).hhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).transition_duration(120).build();
         // `External`: the sidebar is exactly 240 (the rail 64), whatever its rows would like.
-        let side_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).width_request(240).child(sidebar).build();
-        let rail_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).width_request(64).child(rail).build();
+        let side_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).width_request(240).child(&side_inner).build();
+        let rail_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).width_request(64).child(&rail_inner).build();
         stack.add_named(&side_scroll, Some("expanded"));
         stack.add_named(&rail_scroll, Some("rail"));
         column.append(&stack);
@@ -103,14 +146,17 @@ impl SidebarScaffold {
         // The content can be narrower than it would like, so the window can always
         // shrink to where the rail takes over (it scrolls sideways rather than holding the window wide).
         content.as_ref().set_hexpand(true);
-        let holder = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).hexpand(true).child(content).build();
+        let holder = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).hexpand(true).child(content).css_classes(["scaffold-content"]).build();
         row.append(&holder);
         let root = gtk::Overlay::builder().child(&row).build();
 
         // The expanded sidebar over the content, in a narrow window.
         let dim = gtk::Button::builder().css_classes(["flat"]).hexpand(true).vexpand(true).build();
-        dim.set_opacity(0.0);
+        dim.add_css_class("peek-dim");
         let peek_col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).css_classes(["sidebar-col", "expanded", "sidebar-peek"]).build();
+        // An empty header bar, so the rows start where they do in the sidebar.
+        let peek_header = adw::HeaderBar::builder().show_title(false).show_start_title_buttons(false).show_end_title_buttons(false).build();
+        peek_col.append(&peek_header);
         // The peek's own toggle line; the app's footer moves here while the peek shows.
         let peek_toggle = icon_btn("sidebar", 18, "Toggle sidebar (Ctrl+Alt+S)");
         peek_toggle.set_valign(gtk::Align::Center);
@@ -139,6 +185,7 @@ impl SidebarScaffold {
         let apply: Rc<dyn Fn()> = {
             let (column, stack, toggle_btn, side_scroll, peek_col, dim, footer, foot, rail_footer, peek_foot) =
                 (column.clone(), stack.clone(), toggle_btn.clone(), side_scroll.clone(), peek_col.clone(), dim.clone(), footer.clone(), foot.clone(), rail_footer.clone(), peek_foot.clone());
+            let (header, header_start, peek_header) = (header.clone(), header_start.clone(), peek_header.clone());
             let (line, edge, corner_toggle, root) = (line.clone(), edge.clone(), corner_toggle.clone(), root.clone());
             let (folded, hidden, wide, live, narrow, peek) = (folded.clone(), hidden.clone(), wide.clone(), live.clone(), narrow.clone(), peek.clone());
             Rc::new(move || {
@@ -151,6 +198,9 @@ impl SidebarScaffold {
                 corner_toggle.set_visible(shape == Fold::Hidden && !(narrow.get() && peek.get()));
                 stack.set_visible_child_name(if expanded { "expanded" } else { "rail" });
                 column.set_css_classes(&["sidebar-col", if expanded { "expanded" } else { "rail" }]);
+                if narrow.get() {
+                    column.add_css_class("narrow");
+                }
                 column.set_width_request(width);
                 if expanded || side_scroll.parent().is_some_and(|p| p == peek_col.clone().upcast::<gtk::Widget>()) {
                     side_scroll.set_width_request(if expanded && !(narrow.get() && peek.get()) { width } else { 240 });
@@ -161,10 +211,19 @@ impl SidebarScaffold {
                 toggle_btn.set_hexpand(!expanded);
                 rail_footer.set_visible(!expanded && rail_footer.first_child().is_some());
                 let show_peek = narrow.get() && peek.get();
+                // The header's button needs the wide sidebar's room, so it goes with the sidebar into the overlay.
+                if show_peek && !header_start.is_ancestor(&peek_header) {
+                    header.remove(&header_start);
+                    peek_header.pack_start(&header_start);
+                } else if !show_peek && header_start.is_ancestor(&peek_header) {
+                    peek_header.remove(&header_start);
+                    header.pack_start(&header_start);
+                }
+                header_start.set_visible(expanded || show_peek);
                 // The one sidebar moves into the overlay while it is shown there.
                 if show_peek && side_scroll.parent().is_some_and(|p| p != peek_col.clone().upcast::<gtk::Widget>()) {
                     stack.remove(&side_scroll);
-                    peek_col.prepend(&side_scroll);
+                    peek_col.insert_child_after(&side_scroll, Some(&peek_header));
                     side_scroll.set_vexpand(true);
                 } else if !show_peek && side_scroll.parent().is_some_and(|p| p == peek_col.clone().upcast::<gtk::Widget>()) {
                     peek_col.remove(&side_scroll);
@@ -270,7 +329,7 @@ impl SidebarScaffold {
         {
             let (narrow, peek, apply) = (narrow.clone(), peek.clone(), apply.clone());
             root.add_tick_callback(move |w, _| {
-                let n = w.width() > 0 && w.width() < 600;
+                let n = w.width() > 0 && w.width() < NARROW;
                 if n != narrow.get() {
                     narrow.set(n);
                     if !n {
@@ -291,7 +350,7 @@ impl SidebarScaffold {
             })
         };
         apply();
-        SidebarScaffold { root, toggle, close, footer, rail_footer, apply }
+        SidebarScaffold { root, toggle, close, footer, rail_footer, header_start, apply }
     }
 
     pub fn widget(&self) -> gtk::Widget {
@@ -303,6 +362,12 @@ impl SidebarScaffold {
     /// rows above, a note sits under their icons.
     pub fn set_footer(&self, widget: &impl IsA<gtk::Widget>) {
         put(&self.footer, widget);
+    }
+
+    /// A button at the start of the sidebar's header bar (the Update button);
+    /// shown while the sidebar is wide.
+    pub fn set_header(&self, widget: &impl IsA<gtk::Widget>) {
+        put(&self.header_start, widget);
     }
 
     /// The rail's foot, above the toggle: a `rail_button`, a small mark.
@@ -440,8 +505,58 @@ pub fn rail_button(mark: &impl IsA<gtk::Widget>, tooltip: &str, selected: bool) 
 }
 
 /// A rail button with an icon.
+/// The sidebar's "add" row: at the end of the list, a + in the icon column
+/// and a label ("New list", "Add calendar…"), 36 high like the other rows.
+/// With a `menu`, a click opens it under the row instead (e.g. new,
+/// subscribe, import); without one, the app connects `clicked`.
+pub fn sidebar_add_row(label: &str, menu: Option<&gtk::Popover>) -> gtk::Button {
+    let b = sidebar_row(Some(icon("plus", 20, 2.0, "text2").upcast_ref()), label, None, false);
+    b.add_css_class("sidebar-add");
+    b.set_margin_top(6);
+    if let Some(pop) = menu {
+        pop.set_parent(&b);
+        pop.set_position(gtk::PositionType::Bottom);
+        let pop = pop.clone();
+        b.connect_clicked(move |_| pop.popup());
+    }
+    b
+}
+
 pub fn rail_icon(name: &str, tooltip: &str, selected: bool) -> gtk::Button {
     rail_button(&icon(name, 20, 1.75, "currentColor"), tooltip, selected)
+}
+
+// ---- Page ---------------------------------------------------------------------
+
+/// Under this width a window is narrow: the sidebar folds to the rail, pages
+/// take their narrow margins and the smaller title.
+pub const NARROW: i32 = 600;
+
+/// Whether the window `w` is in is narrow (under 600 wide).
+pub fn is_narrow(w: &impl IsA<gtk::Widget>) -> bool {
+    w.root().map(|r| r.width()).is_some_and(|width| width > 0 && width < NARROW)
+}
+
+/// A page's side margin in the window `w` is in: 28, or 16 when narrow.
+pub fn page_side(w: &impl IsA<gtk::Widget>) -> i32 {
+    if is_narrow(w) { 16 } else { 28 }
+}
+
+/// The column a page sits in, the same in every app: `child` at most
+/// `max_width` wide and centred, 28 at the sides and 48 at the bottom, the
+/// title (the kit's `toolbar`) 56 from the window's top counting the header
+/// bar. In a narrow window: 16 at the sides, the title 28 and 12 under it.
+/// Put it in a `ScrolledWindow` when the page scrolls.
+pub fn page_column(max_width: i32, child: &impl IsA<gtk::Widget>) -> adw::Clamp {
+    let clamp = adw::Clamp::builder().maximum_size(max_width).tightening_threshold(max_width).child(child).css_classes(["page-column"]).build();
+    clamp.add_tick_callback(|c, _| {
+        let narrow = is_narrow(c);
+        if narrow != c.has_css_class("narrow") {
+            if narrow { c.add_css_class("narrow") } else { c.remove_css_class("narrow") }
+        }
+        glib::ControlFlow::Continue
+    });
+    clamp
 }
 
 // ---- Toolbar ----------------------------------------------------------------
@@ -449,10 +564,12 @@ pub fn rail_icon(name: &str, tooltip: &str, selected: bool) -> gtk::Button {
 /// The top of a page: the title (markup, so a grey part can follow it), the
 /// page's controls, the round +. The title gives way first (ellipsized).
 pub fn toolbar(title_markup: &str, compact: bool, controls: &[gtk::Widget], add: Option<&gtk::Button>) -> (gtk::Box, gtk::Label) {
-    let bar = gtk::Box::builder().spacing(14).margin_bottom(if compact { 12 } else { 18 }).build();
+    // 18 under it (12 when compact, or in a narrow window's page column).
+    let bar = gtk::Box::builder().spacing(14).css_classes(["page-toolbar"]).build();
     let title = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["toolbar-title"]).build();
     if compact {
         title.add_css_class("compact");
+        bar.add_css_class("compact");
     }
     title.set_markup(title_markup);
     bar.append(&title);
@@ -477,12 +594,7 @@ pub fn plus_button(tooltip: &str) -> gtk::Button {
 /// then a box for the app's lines and icon rows. 460 wide; Esc closes.
 pub fn detail_sheet(title: &str, actions: &[gtk::Widget]) -> (adw::Dialog, gtk::Box) {
     let d = adw::Dialog::builder().content_width(460).build();
-    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(22).margin_bottom(22).margin_start(22).margin_end(22).build();
-    let head = gtk::Box::builder().spacing(4).build();
-    head.append(&gtk::Label::builder().label(title).xalign(0.0).hexpand(true).wrap(true).css_classes(["sheet-title"]).build());
-    for a in actions {
-        head.append(a);
-    }
+    let col = sheet_column();
     let close = icon_btn("close", 19, "Close (Esc)");
     {
         let d = d.clone();
@@ -490,14 +602,14 @@ pub fn detail_sheet(title: &str, actions: &[gtk::Widget]) -> (adw::Dialog, gtk::
             d.close();
         });
     }
-    head.append(&close);
-    col.append(&head);
+    col.append(&sheet_head(&sheet_title(title), actions, Some(&close)));
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     col.append(&body);
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(640).child(&col).build();
     d.set_child(Some(&scroll));
     // Read-only: a click outside closes it, as a menu does.
     crate::close_on_outside_click(&d);
+    crate::no_ring_on_open(&d);
     (d, body)
 }
 
@@ -516,24 +628,23 @@ pub struct EditSheet {
 
 pub fn edit_sheet(placeholder: &str, title: &str, is_new: bool, on_save: impl Fn() -> bool + 'static, on_delete: Option<Box<dyn Fn()>>) -> EditSheet {
     let dialog = adw::Dialog::builder().content_width(460).build();
-    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(22).margin_bottom(22).margin_start(22).margin_end(22).build();
-    let head = gtk::Box::builder().spacing(4).build();
+    let col = sheet_column();
+    // The title field is 40 high, its text centred: 2 above the ✕ keeps the two on one line, and the column starts 3 higher.
+    col.set_margin_top(SHEET_TOP - 3);
     let entry = gtk::Entry::builder().placeholder_text(placeholder).text(title).hexpand(true).css_classes(["sheet-title-edit"]).build();
-    head.append(&entry);
     let close = icon_btn("close", 19, "Cancel (Esc)");
+    close.set_margin_top(2);
     {
         let d = dialog.clone();
         close.connect_clicked(move |_| {
             d.close();
         });
     }
-    head.append(&close);
-    col.append(&head);
+    col.append(&sheet_head(&entry, &[], Some(&close)));
     let under = gtk::Box::builder().spacing(6).margin_top(4).margin_bottom(8).build();
     col.append(&under);
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     col.append(&body);
-    let actions = gtk::Box::builder().spacing(10).margin_top(18).build();
     let on_save: Rc<dyn Fn() -> bool> = Rc::new(on_save);
     let delete = match (on_delete, is_new) {
         (Some(f), false) => {
@@ -543,19 +654,16 @@ pub fn edit_sheet(placeholder: &str, title: &str, is_new: bool, on_save: impl Fn
                 d.close();
                 f();
             });
-            actions.append(&b);
             Some(b)
         }
         _ => None,
     };
-    actions.append(&gtk::Box::builder().hexpand(true).build());
-    if is_new {
-        let c = btn("Cancel", None, &[]);
+    let cancel = btn("Cancel", None, &[]);
+    {
         let d = dialog.clone();
-        c.connect_clicked(move |_| {
+        cancel.connect_clicked(move |_| {
             d.close();
         });
-        actions.append(&c);
     }
     let save = btn(if is_new { "Add" } else { "Save" }, None, &["primary"]);
     let run = {
@@ -572,8 +680,7 @@ pub fn edit_sheet(placeholder: &str, title: &str, is_new: bool, on_save: impl Fn
         let r = run.clone();
         entry.connect_activate(move |_| r());
     }
-    actions.append(&save);
-    col.append(&actions);
+    col.append(&sheet_actions(delete.as_ref(), Some(&cancel), &save));
     // Ctrl+Enter saves from anywhere in the editor.
     let keys = gtk::ShortcutController::new();
     {
@@ -589,13 +696,83 @@ pub fn edit_sheet(placeholder: &str, title: &str, is_new: bool, on_save: impl Fn
     col.add_controller(keys);
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(640).child(&col).build();
     dialog.set_child(Some(&scroll));
+    crate::no_ring_on_open(&dialog);
     EditSheet { dialog, title: entry, under, body, save, delete }
+}
+
+// ---- Sheet parts ------------------------------------------------------------------
+
+/// How far a sheet's column starts from its top: the title line is as tall as
+/// the 36 buttons beside it, so its capitals land 22 from the edge, like the
+/// 22 at the sides.
+pub const SHEET_TOP: i32 = 14;
+
+/// A sheet's column: 22 at the sides and the bottom, `SHEET_TOP` at the top.
+pub fn sheet_column() -> gtk::Box {
+    gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(SHEET_TOP).margin_bottom(22).margin_start(22).margin_end(22).build()
+}
+
+/// A sheet's title (22 semibold, wraps).
+pub fn sheet_title(text: &str) -> gtk::Label {
+    gtk::Label::builder().label(text).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).css_classes(["sheet-title"]).build()
+}
+
+/// A sheet's title line: `title`, then `actions` (36 icon buttons) and the ✕,
+/// all on the title's first line however many lines it wraps to; the ✕'s
+/// glyph on the sheet's 22 edge.
+pub fn sheet_head(title: &impl IsA<gtk::Widget>, actions: &[gtk::Widget], close: Option<&gtk::Button>) -> gtk::Box {
+    let head = gtk::Box::builder().spacing(4).css_classes(["sheet-head"]).build();
+    title.set_valign(gtk::Align::Start);
+    title.set_hexpand(true);
+    head.append(title);
+    for a in actions {
+        a.set_valign(gtk::Align::Start);
+        head.append(a);
+    }
+    if let Some(c) = close {
+        c.set_valign(gtk::Align::Start);
+        c.add_css_class("edge-end");
+        head.append(c);
+    }
+    head
+}
+
+/// An edit or form sheet's buttons (40 high), 18 under the content:
+/// `delete` alone on the left, Cancel then the primary on the right.
+pub fn sheet_actions(delete: Option<&gtk::Button>, cancel: Option<&gtk::Button>, primary: &gtk::Button) -> gtk::Box {
+    let row = gtk::Box::builder().spacing(10).margin_top(18).build();
+    if let Some(d) = delete {
+        row.append(d);
+    }
+    row.append(&gtk::Box::builder().hexpand(true).build());
+    if let Some(c) = cancel {
+        row.append(c);
+    }
+    row.append(primary);
+    row
+}
+
+/// A question's buttons, 18 under the text: full width, 50 high, one under
+/// the other, the primary first and Cancel (a quiet 50 button) last.
+pub fn confirm_actions(buttons: &[gtk::Button]) -> gtk::Box {
+    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(18).build();
+    for b in buttons {
+        b.add_css_class("lg");
+        b.set_hexpand(true);
+        col.append(b);
+    }
+    col
 }
 
 // ---- Empty state and list rows ---------------------------------------------------
 
 /// An empty list or library: an icon in a soft tile, a line, maybe one button.
 pub fn empty_state(icon_name: &str, headline: &str, color: &str, action: Option<&gtk::Button>) -> gtk::Box {
+    empty_state_with(icon_name, headline, "", color, action)
+}
+
+/// `empty_state` with a line under the headline that says what to do.
+pub fn empty_state_with(icon_name: &str, headline: &str, detail: &str, color: &str, action: Option<&gtk::Button>) -> gtk::Box {
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).halign(gtk::Align::Center).margin_top(56).margin_bottom(56).build();
     let tile = gtk::Box::builder().halign(gtk::Align::Center).css_classes(["empty-tile"]).build();
     let i = icon(icon_name, 28, 1.75, color);
@@ -607,6 +784,9 @@ pub fn empty_state(icon_name: &str, headline: &str, color: &str, action: Option<
     tile.set_vexpand(false);
     b.append(&tile);
     b.append(&gtk::Label::builder().label(headline).css_classes(["empty-headline"]).build());
+    if !detail.is_empty() {
+        b.append(&gtk::Label::builder().label(detail).wrap(true).justify(gtk::Justification::Center).max_width_chars(40).css_classes(["empty-detail"]).build());
+    }
     if let Some(a) = action {
         a.set_halign(gtk::Align::Center);
         a.set_margin_top(8);
@@ -615,18 +795,35 @@ pub fn empty_state(icon_name: &str, headline: &str, color: &str, action: Option<
     b
 }
 
-/// A row of a list: `leading` (a check, a dot), a title with an optional grey
-/// line, `trailing`, a hairline under it (none with `last`).
-pub fn item_row(leading: Option<&gtk::Widget>, title: &str, detail: &str, done: bool, trailing: Option<&gtk::Widget>, last: bool) -> gtk::Box {
-    let row = gtk::Box::builder().spacing(12).css_classes(["item-row"]).build();
-    if last {
-        row.add_css_class("last");
-    }
+/// A row of a list (Tasks' tasks): `leading` (a tick, a dot; 20 wide), then
+/// `body`, `trailing`; 11 above and below, 8 at the sides, and a hairline
+/// under it from where the body starts (none with `last`).
+pub fn list_row(leading: Option<&gtk::Widget>, body: &impl IsA<gtk::Widget>, trailing: Option<&gtk::Widget>, last: bool) -> gtk::Box {
+    let row = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["item-row"]).build();
+    let line = gtk::Box::builder().spacing(16).css_classes(["item-line"]).build();
     if let Some(l) = leading {
-        l.set_valign(gtk::Align::Start);
-        row.append(l);
+        let slot = gtk::Box::builder().width_request(20).valign(gtk::Align::Start).css_classes(["item-lead"]).build();
+        l.set_halign(gtk::Align::Center);
+        slot.append(l);
+        line.append(&slot);
     }
-    let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+    body.set_hexpand(true);
+    line.append(body);
+    if let Some(tr) = trailing {
+        tr.set_valign(gtk::Align::Center);
+        line.append(tr);
+    }
+    row.append(&line);
+    if !last {
+        // From the body's start: 8 + the 20 leading + 16.
+        row.append(&gtk::Separator::builder().margin_start(if leading.is_some() { 44 } else { 8 }).css_classes(["item-divider"]).build());
+    }
+    row
+}
+
+/// A list row with a title (17) and an optional grey line (13) as its body.
+pub fn item_row(leading: Option<&gtk::Widget>, title: &str, detail: &str, done: bool, trailing: Option<&gtk::Widget>, last: bool) -> gtk::Box {
+    let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).build();
     let t = gtk::Label::builder().label(title).xalign(0.0).wrap(true).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["item-title"]).build();
     if done {
         t.add_css_class("done");
@@ -635,12 +832,7 @@ pub fn item_row(leading: Option<&gtk::Widget>, title: &str, detail: &str, done: 
     if !detail.is_empty() {
         text.append(&gtk::Label::builder().label(detail).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["item-detail"]).build());
     }
-    row.append(&text);
-    if let Some(tr) = trailing {
-        tr.set_valign(gtk::Align::Center);
-        row.append(tr);
-    }
-    row
+    list_row(leading, &text, trailing, last)
 }
 
 // ---- Tints ------------------------------------------------------------------------
