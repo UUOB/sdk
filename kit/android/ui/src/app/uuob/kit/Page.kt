@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.sp
 val Narrow = 600.dp
 
 /**
- * Above the title row, under the status bar (P19, again with P30): 24 on a phone, 32 on a tablet or another wide window.
- * By the window, not the page: a tablet's page beside its sidebar can be narrow and still gets 32.
+ * Above the title row, under the status bar (P31): 8 on a phone, 16 on a tablet or another wide window.
+ * By the window, not the page: a tablet's page beside its sidebar can be narrow and still gets 16.
  */
-val pageTop: Dp get() = if (android.content.res.Resources.getSystem().configuration.screenWidthDp >= 600) 32.dp else 24.dp
+val pageTop: Dp get() = if (android.content.res.Resources.getSystem().configuration.screenWidthDp >= 600) 16.dp else 8.dp
 
 /** True on a phone (a window narrower than [Narrow]): the drawer, the 24 title, the 16 sides. */
 val phoneWindow: Boolean get() = android.content.res.Resources.getSystem().configuration.screenWidthDp < 600

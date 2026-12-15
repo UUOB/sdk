@@ -93,6 +93,15 @@ pub fn friendly_time(t: &str, hour12: bool) -> String {
     format!("{}:{} {}", if h % 12 == 0 { 12 } else { h % 12 }, pad(m), if h < 12 { "AM" } else { "PM" })
 }
 
+/// An hour's label beside a day's grid: "14:00", or "2 PM" with `hour12`
+/// (whole hours only, as Apple Calendar has them, so the column stays narrow).
+pub fn hour_label(h: i64, hour12: bool) -> String {
+    if !hour12 {
+        return format!("{h}:00");
+    }
+    format!("{} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h % 24 < 12 { "AM" } else { "PM" })
+}
+
 /// A time as typed: "14:30", "1430", "9", "9.15", "2:30 pm", "2pm" -> "HH:MM",
 /// or None if it isn't one.
 pub fn parse_time(text: &str) -> Option<String> {
@@ -242,6 +251,14 @@ mod tests {
         assert_eq!(h24, ["0:05", "9:00", "14:30", "23:59"]);
         let h12: Vec<_> = ["00:05", "09:00", "12:00", "14:30"].iter().map(|t| friendly_time(t, true)).collect();
         assert_eq!(h12, ["12:05 AM", "9:00 AM", "12:00 PM", "2:30 PM"]);
+    }
+
+    #[test]
+    fn hour_labels_drop_the_minutes_with_am_pm() {
+        let h12: Vec<_> = [0, 9, 12, 23].iter().map(|h| hour_label(*h, true)).collect();
+        assert_eq!(h12, ["12 AM", "9 AM", "12 PM", "11 PM"]);
+        let h24: Vec<_> = [1, 9, 23].iter().map(|h| hour_label(*h, false)).collect();
+        assert_eq!(h24, ["1:00", "9:00", "23:00"]);
     }
 
     #[test]

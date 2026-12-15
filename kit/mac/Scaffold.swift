@@ -15,23 +15,31 @@ extension Notification.Name {
 /// Where the window's buttons (close, minimise, zoom) sit, from the window's
 /// top left: the zoom button's right edge, the buttons' centre line and foot.
 /// Everything on their line (the sidebar's toggle, a page's toolbar) centres
-/// on `centre`; the page starts 16 under `foot`, the sidebar 24 under it.
+/// on `centre`. The top row is twice `centre` tall (52 under the empty unified
+/// toolbar, which itself reserves 66); the page starts 16 under it, the
+/// sidebar 24 under the buttons' foot.
 struct WindowButtonsLine: Equatable {
-    var zoomEnd: CGFloat = 72
-    var centre: CGFloat = 20
-    var foot: CGFloat = 27
+    var zoomEnd: CGFloat = 74
+    var centre: CGFloat = 26
+    var foot: CGFloat = 33
+    /// The screen's pixels per point (1 on a plain monitor, 2 on Retina).
+    var scale: CGFloat = 2
     /// The sidebar's toggle: a top-row control, 14 after the zoom button.
     var toggleStart: CGFloat { zoomEnd + 14 }
     var toggleEnd: CGFloat { toggleStart + Self.control }
-    /// Controls on the buttons' line (the toggle, a page's actions).
-    static let control: CGFloat = 30
-    /// Where a page's title row starts.
-    var below: CGFloat { ceil(foot) + 16 }
+    /// Controls on the buttons' line (the toggle, a page's actions): 33, text 14.
+    static let control: CGFloat = 33
+    /// The top row's foot: the buttons sit in its middle.
+    var rowFoot: CGFloat { centre * 2 }
+    /// Where a page's title row starts: 16 under the top row.
+    var below: CGFloat { ceil(rowFoot) + 16 }
     /// Where the sidebar's first row starts: more room under the buttons.
     var sidebarTop: CGFloat { ceil(foot) + 24 }
     /// A control on the buttons' line is this far from the window's top;
     /// the last one on the line sits as far from the right edge.
-    var corner: CGFloat { max(0, centre - Self.control / 2) }
+    /// Whole pixels, so the top and right gaps match: 9.5 on Retina (exactly
+    /// centred), 9 at 1x, where the buttons' drawn centre and the glyphs' meet.
+    var corner: CGFloat { max(0, ((centre - Self.control / 2) * scale).rounded(.down) / scale) }
 }
 
 /// The sidebar and the rest of the window, as a Mac app's: open or closed,
@@ -75,7 +83,7 @@ struct SidebarScaffold<Side: View, Content: View, Footer: View>: View {
                     content().frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.uuobCompact, narrow)
                         .environment(\.uuobTop, buttons.below)
-                        .environment(\.uuobBar, buttons.corner * 2 + WindowButtonsLine.control)
+                        .environment(\.uuobBar, buttons.rowFoot)
                         .overlayPreferenceValue(ToolbarKey.self, alignment: .top) { bar in
                             ToolbarLine(bar: bar, buttons: buttons, lead: width > 0 ? 0 : buttons.toggleEnd + 8, compact: narrow)
                         }
@@ -148,8 +156,8 @@ private struct ResizeCursor: NSViewRepresentable {
 }
 
 /// Reports where the window's buttons are (`WindowButtonsLine`). It also
-/// gives the window the compact toolbar a Mac app's window has, empty: the
-/// buttons then sit 20 down, room for 30 point controls on their line.
+/// gives the window the unified toolbar a Mac app's window has, empty: a
+/// 52 point top row with the buttons in its middle, room for 33 point controls.
 private struct WindowButtons: NSViewRepresentable {
     let report: (WindowButtonsLine) -> Void
     final class Probe: NSView {
@@ -160,7 +168,7 @@ private struct WindowButtons: NSViewRepresentable {
                 let bar = NSToolbar(identifier: "uuob.window")
                 bar.showsBaselineSeparator = false
                 window.toolbar = bar
-                window.toolbarStyle = .unifiedCompact
+                window.toolbarStyle = .unified
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
             }
@@ -172,6 +180,11 @@ private struct WindowButtons: NSViewRepresentable {
             super.layout()
             find()
         }
+        /// And on moving to a screen with other pixels (Retina or not).
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            find()
+        }
         private var last: WindowButtonsLine?
         private func find() {
             // In full screen the buttons live in another window: keep the last reading.
@@ -180,7 +193,7 @@ private struct WindowButtons: NSViewRepresentable {
             let r = bar.convert(zoom.frame, to: nil)
             // Window coordinates run up from the window's foot.
             let h = window.frame.height
-            let found = WindowButtonsLine(zoomEnd: r.maxX, centre: h - r.midY, foot: h - r.minY)
+            let found = WindowButtonsLine(zoomEnd: r.maxX, centre: h - r.midY, foot: h - r.minY, scale: window.backingScaleFactor)
             guard found != last, found.foot > 0, found.foot < 60 else { return }
             last = found
             DispatchQueue.main.async { [report] in report(found) }
@@ -231,8 +244,9 @@ extension View {
     }
 }
 
-/// The toolbar's line: 30 high, centred on the buttons' centre line; the
-/// middle centred over the content, the last control as far from the
+/// The toolbar's line: 33 high, centred on the buttons' centre line; the
+/// middle centred over the content (moved aside rather than under the
+/// trailing part in a narrow window), the last control as far from the
 /// window's right edge as from its top.
 private struct ToolbarLine: View {
     let bar: ToolbarItems
@@ -242,16 +256,33 @@ private struct ToolbarLine: View {
     let compact: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            if let t = bar.trailing { t.fixedSize() }
+        BarLayout(lead: lead, trail: buttons.corner) {
+            // One subview each, whatever the page put in a slot.
+            HStack(spacing: 0) { if let c = bar.center { c.fixedSize() } }
+            HStack(spacing: 0) { if let t = bar.trailing { t.fixedSize() } }
         }
-        .padding(.leading, lead).padding(.trailing, buttons.corner)
-        .overlay { if let c = bar.center { c.fixedSize() } }
         .frame(height: WindowButtonsLine.control)
         .padding(.top, buttons.corner)
         .buttonStyle(UuobButton())
         .environment(\.uuobControl, WindowButtonsLine.control)
+    }
+}
+
+/// The middle part centred, the trailing part at the right; the middle moves
+/// left (never past `lead`) rather than run under the trailing part.
+private struct BarLayout: Layout {
+    let lead: CGFloat
+    let trail: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: WindowButtonsLine.control)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let c = subviews[0].sizeThatFits(.unspecified), t = subviews[1].sizeThatFits(.unspecified)
+        let tx = b.maxX - trail - t.width
+        subviews[1].place(at: CGPoint(x: tx, y: b.midY), anchor: .leading, proposal: ProposedViewSize(t))
+        let x = max(b.minX + lead, min(b.midX - c.width / 2, tx - (t.width > 0 ? 12 : 0) - c.width))
+        subviews[0].place(at: CGPoint(x: x, y: b.midY), anchor: .leading, proposal: ProposedViewSize(c))
     }
 }
 
@@ -309,6 +340,14 @@ extension SidebarRow where Trailing == EmptyView {
     init(title: String, selected: Bool = false, @ViewBuilder leading: @escaping () -> Leading, action: @escaping () -> Void) {
         self.init(title: title, selected: selected, leading: leading, trailing: { EmptyView() }, action: action)
     }
+}
+
+/// A sidebar row's count, centred in a column as wide as the icon one, so
+/// 1, 0 and 12 line up under each other.
+struct SidebarCount: View {
+    let n: Int
+    init(_ n: Int) { self.n = n }
+    var body: some View { Text("\(n)").monospacedDigit().frame(minWidth: SidebarMetrics.icon) }
 }
 
 /// The sidebar's sizes (a Mac's): rows 34 high, rounded 8, their icon column
@@ -433,7 +472,7 @@ enum PageTitle {
     static func size(compact: Bool) -> CGFloat { compact ? 24 : 30 }
 }
 
-/// The round blue + (New event, New task, Add photos): 32, 30 on the window buttons' line.
+/// The round blue + (New event, New task, Add photos): 32, 33 on the window buttons' line.
 struct PlusButton: View {
     var help = "New"
     let action: () -> Void
@@ -442,7 +481,7 @@ struct PlusButton: View {
     var body: some View {
         let d = control ?? 32
         Button(action: action) {
-            Ico("plus", size: 16, stroke: 2.2).foregroundStyle(.white).frame(width: d, height: d).background(tint ?? Look.accent, in: Circle())
+            Ico("plus", size: 15, stroke: 2.2).foregroundStyle(.white).frame(width: d, height: d).background(tint ?? Look.accent, in: Circle())
         }
         .buttonStyle(.plain).uuobHint(help).fixedSize()
     }

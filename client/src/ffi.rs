@@ -278,6 +278,12 @@ pub fn friendly_time(time: String, hour12: bool) -> String {
     crate::dates::friendly_time(&time, hour12)
 }
 
+/// An hour's label beside a day's grid: "14:00", or "2 PM" with `hour12`.
+#[uniffi::export]
+pub fn hour_label(hour: i64, hour12: bool) -> String {
+    crate::dates::hour_label(hour, hour12)
+}
+
 /// A typed time ("1430", "9", "2pm") as "HH:MM", or null.
 #[uniffi::export]
 pub fn parse_time(text: String) -> Option<String> {

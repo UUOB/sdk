@@ -300,7 +300,7 @@ extension View {
     }
 }
 
-/// `.btn`, a Mac's push button: 32 high (30 on the window buttons' line, 34 in a
+/// `.btn`, a Mac's push button: 32 high (33 on the window buttons' line, 34 in a
 /// sheet's row), 14 point text, rounded 8 (`large`, a sheet's stacked buttons: 40; `small`: 28), grey, blue, red or just blue text.
 /// A destructive button turns red by itself.
 struct UuobButton: ButtonStyle {
@@ -316,7 +316,7 @@ struct UuobButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     /// Buttons side by side at the bottom of a sheet share its width (`.actions`).
     @Environment(\.fillButtons) private var fill
-    /// The window buttons' line (30) or a sheet's row of buttons (34).
+    /// The window buttons' line (33) or a sheet's row of buttons (34).
     @Environment(\.uuobControl) private var control
     /// A list's colour, on its page and sheets.
     @Environment(\.uuobTint) private var tint
@@ -348,7 +348,7 @@ private struct FillButtons: EnvironmentKey { static let defaultValue = false }
 private struct ControlKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 extension EnvironmentValues {
     /// The height of buttons, icon buttons and segments here, when it isn't
-    /// their own: 30 on the window buttons' line, 34 in a sheet's row of buttons.
+    /// their own: 33 on the window buttons' line, 34 in a sheet's row of buttons.
     var uuobControl: CGFloat? {
         get { self[ControlKey.self] }
         set { self[ControlKey.self] = newValue }
@@ -361,14 +361,14 @@ extension EnvironmentValues {
     }
 }
 
-/// `.icon-btn`: 32 points (30 on the window buttons' line), grey until
+/// `.icon-btn`: 32 points (33 on the window buttons' line), grey until
 /// hovered, rounded 8 like a Mac's toolbar buttons.
 struct IconButtonStyle: ButtonStyle {
     @State private var hover = false
     @Environment(\.uuobControl) private var control
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let d = min(control ?? 32, 32)
+        let d = control == WindowButtonsLine.control ? WindowButtonsLine.control : min(control ?? 32, 32)
         return configuration.label
             .foregroundStyle(hover ? Look.text : Look.text2)
             .frame(width: d, height: d)
@@ -399,7 +399,7 @@ struct UuobSwitch: ToggleStyle {
 }
 
 /// `.segmented`: a grey track, the chosen one raised.
-/// Segments, a Mac's: 32 high, 30 on the window buttons' line (a 3 inset
+/// Segments, a Mac's: 32 high, 33 on the window buttons' line (a 3 inset
 /// track of radius 9, segments of radius 6 inside it), labels 14 at weight 560.
 struct Segmented: View {
     static let font = Font(NSFont.systemFont(ofSize: 14, weight: NSFont.Weight(rawValue: 0.265)))
@@ -451,11 +451,11 @@ extension EnvironmentValues {
     }
 }
 
-/// Where a page's title row starts: 16 under the window buttons' foot
+/// Where a page's title row starts: 16 under the top row (the window buttons' line, 52)
 /// (`WindowButtonsLine.below`), the same open or closed. `SidebarScaffold` sets it.
-private struct TopKey: EnvironmentKey { static let defaultValue: CGFloat = 43 }
+private struct TopKey: EnvironmentKey { static let defaultValue: CGFloat = 68 }
 /// The foot of the window buttons' line with the controls on it (`SidebarScaffold` sets it).
-private struct BarKey: EnvironmentKey { static let defaultValue: CGFloat = 40 }
+private struct BarKey: EnvironmentKey { static let defaultValue: CGFloat = 52 }
 extension EnvironmentValues {
     var uuobTop: CGFloat {
         get { self[TopKey.self] }
@@ -481,7 +481,7 @@ extension View {
     /// A page's frame, the same in every app: its column no wider than
     /// `maxWidth` (nil: as wide as the window) and centred, 20 points at the
     /// sides (12 in a narrow window, `uuobCompact`), the title row 16 under the
-    /// window's buttons (`uuobTop`), `bottom` (32) under it.
+    /// top row (`uuobTop`), `bottom` (32) under it.
     func pageFrame(maxWidth: CGFloat? = 680, bottom: CGFloat = 32) -> some View {
         modifier(PageFrame(maxWidth: maxWidth, bottom: bottom))
     }
@@ -978,12 +978,14 @@ struct Check: View {
             }
         }
         .frame(width: size, height: size)
+        // An empty ring is only its stroke: without this a click in its middle misses.
+        .contentShape(Circle())
         .animation(.easeOut(duration: 0.22), value: on)
     }
 }
 
 /// A button with just an icon (`.icon-btn`): an 18 glyph (smaller if asked)
-/// in a 32 target (30 on the window buttons' line), a Mac's toolbar button.
+/// in a 32 target (33 on the window buttons' line), a Mac's toolbar button.
 /// Every one says what it does on hover (`help`, with its shortcut: "Delete (⌘⌫)").
 /// `edge`: the row's last (or first) control, its glyph moved onto the row's edge.
 struct IconButton: View {

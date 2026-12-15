@@ -95,7 +95,7 @@ pub mod size {
     pub const CONTROL: i32 = 32;
     pub const CONTROL_SM: i32 = 28;
     /// A control on the header row (the toggle, the page's actions).
-    pub const TOP_CONTROL: i32 = 30;
+    pub const TOP_CONTROL: i32 = 33;
     /// An icon in a button or a row.
     pub const GLYPH: i32 = 18;
     /// A sidebar row's tile (a list's colour).
@@ -104,11 +104,13 @@ pub mod size {
     pub const TILE: i32 = 32;
     /// The header row at the window's top: the sidebar toggle, the page's
     /// actions and the window's buttons, the controls centred in it.
-    pub const HEADER: i32 = 40;
+    pub const HEADER: i32 = 52;
     /// The page's title row starts this far under it.
     pub const UNDER_HEADER: i32 = 16;
+    /// A header-row control's top: centred, rounded down as GTK centres it (9 of the 19 spare).
+    pub const TOP_INSET: i32 = (HEADER - TOP_CONTROL) / 2;
     /// The first sidebar row starts this far under it: 24 under the toggle's foot (P27).
-    pub const SIDEBAR_TOP: i32 = 24 - (HEADER - TOP_CONTROL) / 2;
+    pub const SIDEBAR_TOP: i32 = 24 - (HEADER - TOP_CONTROL - TOP_INSET);
     /// A page's sides (16 in a narrow window).
     pub const SIDE: i32 = 24;
     pub const SIDE_NARROW: i32 = 16;

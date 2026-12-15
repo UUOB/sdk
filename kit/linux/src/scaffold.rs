@@ -22,8 +22,10 @@ pub(crate) const CSS: &str = "
 .scaffold-content toolbarview > .top-bar headerbar windowcontrols button { min-height: 24px; min-width: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
 /* the header row's own controls: $TOP_CONTROL (the toggle, an icon button, the round +, a segmented control) */
 button.icon-btn.top, .scaffold-content toolbarview > .top-bar headerbar button.icon-btn, .scaffold-content toolbarview > .top-bar headerbar button.plus-btn, .scaffold-content toolbarview > .top-bar headerbar menubutton > button { min-width: $TOP_CONTROL; min-height: $TOP_CONTROL; }
-.scaffold-content toolbarview > .top-bar headerbar .segmented { padding: 2px; min-height: 26px; }
-.scaffold-content toolbarview > .top-bar headerbar .segmented > button { min-height: 26px; }
+.scaffold-content toolbarview > .top-bar headerbar .segmented { padding: 2px; min-height: 29px; }
+.scaffold-content toolbarview > .top-bar headerbar .segmented > button { min-height: 29px; font-size: $TEXT; }
+/* a text button on the header row (Today, an update): $TOP_CONTROL with $TEXT text, over .sm (P31) */
+.scaffold-content toolbarview > .top-bar headerbar button.btn, .scaffold-lead button.btn { min-height: $TOP_CONTROL; padding: 0 12px; font-size: $TEXT; }
 /* P27: the first sidebar row 24 under the toggle's foot ($SIDEBAR_TOP under the header row), room to breathe */
 .sidebar-inner { padding: $SIDEBAR_TOP 10px 10px; }
 .sidebar-foot { margin: 0 10px 10px; }
@@ -101,8 +103,8 @@ pub struct SidebarScaffold {
 }
 
 /// Where the toggle sits: as far from the window's left edge as from its top
-/// edge (P27), centred in the header row: (40 − 30) / 2 = 5.
-const TOGGLE_X: i32 = (crate::size::HEADER - crate::size::TOP_CONTROL) / 2;
+/// edge (P27), centred in the header row as GTK centres: (52 − 33) / 2 = 9.
+const TOGGLE_X: i32 = crate::size::TOP_INSET;
 /// The header bars' own padding at their sides (`padding: 0 6px`).
 const HEAD_PAD: i32 = 6;
 
@@ -128,7 +130,7 @@ impl SidebarScaffold {
         let toggle_btn = icon_btn("sidebar", crate::size::GLYPH, "Toggle sidebar (Ctrl+Alt+S)");
         toggle_btn.add_css_class("top");
         let header_start = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
-        let lead = gtk::Box::builder().spacing(8).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(TOGGLE_X).margin_top((crate::size::HEADER - crate::size::TOP_CONTROL) / 2).build();
+        let lead = gtk::Box::builder().spacing(8).css_classes(["scaffold-lead"]).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(TOGGLE_X).margin_top(crate::size::TOP_INSET).build();
         lead.append(&toggle_btn);
         lead.append(&header_start);
         let reserve = || gtk::Box::builder().width_request(TOGGLE_X + crate::size::TOP_CONTROL + 8 - HEAD_PAD).build();
