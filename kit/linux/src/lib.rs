@@ -313,7 +313,8 @@ entry.field.field-title, entry.field.field-title:focus-within { font-size: $SHEE
 .web-rows > .web-row:not(:first-child) { border-top: 1px solid @uuob_line; }
 .web-row-title { font-size: $TEXT; font-weight: 600; }
 /* Rows as the event card draws them: an icon, the content, a hairline under it; no boxes. */
-.icon-row { min-height: 40px; padding: 2px 0; border-bottom: 1px solid @uuob_line; }
+/* P35: 48 between the lines (a 32 control has 8 above and below) */
+.icon-row { min-height: 44px; padding: 2px 0; border-bottom: 1px solid @uuob_line; }
 .icon-row.last { border-bottom: none; }
 /* Controls in a row are flat, as on the card: the lines are enough. */
 .icon-row .field, .icon-row entry.field, .icon-row textview.field, .icon-row menubutton.field > button, .icon-row dropdown.field > button { background: transparent; border: none; box-shadow: none; outline: none; }
@@ -321,6 +322,8 @@ entry.field.field-title, entry.field.field-title:focus-within { font-size: $SHEE
 .icon-row-title { font-size: $TEXT; }
 /* A small heading over rows (a sheet's group): the section label, 18 above it, 6 below. */
 .rows-label { margin-top: 18px; margin-bottom: 6px; }
+/* P35: a sheet's group label (not the sidebar's) 24 above, 4 below */
+.rows-label:not(.sidebar-label) { margin-top: 24px; margin-bottom: 4px; }
 .sidebar-label { letter-spacing: 0; }
 /* A heading over a group of a page's list (a day, a month): the section label, 24 above it. */
 .section-head { margin: 24px 0 8px; }
@@ -488,7 +491,7 @@ pub fn setting_row(title: &str, control: &impl IsA<gtk::Widget>) -> gtk::Widget 
 pub fn icon_row(icon_name: Option<&str>, content: &impl IsA<gtk::Widget>) -> gtk::Box {
     let row = gtk::Box::builder().spacing(12).css_classes(["icon-row"]).build();
     // The icon by the first line (a row of notes grows downwards).
-    let slot = gtk::Box::builder().width_request(size::GLYPH).valign(gtk::Align::Start).margin_top(9).build();
+    let slot = gtk::Box::builder().width_request(size::GLYPH).valign(gtk::Align::Start).margin_top(13).build();
     if let Some(n) = icon_name {
         slot.append(&icon(n, size::GLYPH, 1.8, text2()));
     }

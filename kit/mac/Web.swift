@@ -456,7 +456,14 @@ extension EnvironmentValues {
 private struct TopKey: EnvironmentKey { static let defaultValue: CGFloat = 68 }
 /// The foot of the window buttons' line with the controls on it (`SidebarScaffold` sets it).
 private struct BarKey: EnvironmentKey { static let defaultValue: CGFloat = 52 }
+/// The page's title goes on the top row (`uuobToolbar(leading:)`), not a row
+/// of its own: the sidebar is open and the content wide enough (`SidebarScaffold` sets it).
+private struct TitleOnBarKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
+    var uuobTitleOnBar: Bool {
+        get { self[TitleOnBarKey.self] }
+        set { self[TitleOnBarKey.self] = newValue }
+    }
     var uuobTop: CGFloat {
         get { self[TopKey.self] }
         set { self[TopKey.self] = newValue }
@@ -731,7 +738,7 @@ extension Card where Footer == EmptyView {
 // MARK: - Rows like the event card's
 
 /// A row as the event card draws them (and so the edit window and Settings):
-/// a grey icon (18), then the content (14), at least 36 high, a hairline
+/// a grey icon (18), then the content (14), at least 48 high, a hairline
 /// under it unless it is the last. No boxes: the lines are enough.
 struct IconRow<Content: View>: View {
     let icon: String?
@@ -747,7 +754,8 @@ struct IconRow<Content: View>: View {
         }
         .font(.system(size: 14))
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-        .padding(.vertical, 2)
+        // 48 in all: a 32 control (a switch, a date) has 8 above and below it.
+        .padding(.vertical, 6)
         .overlay(alignment: .bottom) { if !last { Rectangle().fill(Look.line).frame(height: 1) } }
         .contentShape(Rectangle())
     }
@@ -759,7 +767,7 @@ struct RowsLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        SectionLabel(text).padding(.top, 16).padding(.bottom, 2)
+        SectionLabel(text).padding(.top, 24).padding(.bottom, 4)
     }
 }
 
@@ -1018,26 +1026,44 @@ enum SheetTitle {
     static let font = NSFont.systemFont(ofSize: size, weight: .semibold)
     /// From the top of the title's line to the top of its capitals.
     static var gap: CGFloat { font.ascender - font.capHeight }
-    /// From the top of the line to the middle of the capitals (where header buttons centre).
-    static var capMid: CGFloat { gap + font.capHeight / 2 }
     /// The room above a title alone.
     static var top: CGFloat { 20 - gap }
-    /// The room above a title row whose 32 point buttons centre on its first line.
-    static var topWithButtons: CGFloat { top - max(0, 16 - capMid) }
+    /// The room above the title of a sheet with ✕ in its corner: 40 to its capitals.
+    static var topUnderClose: CGFloat { 40 - gap }
+    /// The ✕ (and the sheet's other buttons up there): as far from the sheet's top as from its right.
+    static let corner: CGFloat = 10
 }
 
-extension VerticalAlignment {
-    private enum FirstLine: AlignmentID {
-        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+/// A sheet's top-right corner: its buttons (Edit), then ✕, `SheetTitle.corner` from both edges.
+struct SheetCorner<Actions: View>: ViewModifier {
+    var help = "Close (Esc)"
+    var glyph: CGFloat = 18
+    let onClose: () -> Void
+    @ViewBuilder var actions: () -> Actions
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                actions()
+                IconButton("close", size: glyph, help: help, action: onClose).keyboardShortcut(.cancelAction)
+            }
+            .padding(.top, SheetTitle.corner).padding(.trailing, SheetTitle.corner)
+        }
     }
-    /// The middle of a sheet title's first line: its ✕ and edit buttons centre on it.
-    static let uuobFirstLine = VerticalAlignment(FirstLine.self)
 }
 
 extension View {
-    /// This (a sheet's title) sets the first-line guide: the middle of its capitals.
-    func sheetTitleLine() -> some View {
-        alignmentGuide(.uuobFirstLine) { d in d[.firstTextBaseline] - SheetTitle.font.capHeight / 2 }
+    /// ✕ (with `actions` before it) in the sheet's top-right corner.
+    func sheetCorner<A: View>(help: String = "Close (Esc)", glyph: CGFloat = 18, onClose: @escaping () -> Void, @ViewBuilder actions: @escaping () -> A) -> some View {
+        modifier(SheetCorner(help: help, glyph: glyph, onClose: onClose, actions: actions))
+    }
+    func sheetCorner(help: String = "Close (Esc)", glyph: CGFloat = 18, onClose: @escaping () -> Void) -> some View {
+        sheetCorner(help: help, glyph: glyph, onClose: onClose) { EmptyView() }
+    }
+    /// A sheet's ScrollView under `sheetCorner` (which goes on the ScrollView,
+    /// not inside it, so ✕ stays in the corner however it scrolls and
+    /// whatever scroll bar shows): its scroll bar starts under ✕.
+    func sheetScroll() -> some View {
+        contentMargins(.top, SheetTitle.corner + 32, for: .scrollIndicators)
     }
 }
 

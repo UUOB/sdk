@@ -74,6 +74,8 @@ struct SidebarScaffold<Side: View, Content: View, Footer: View>: View {
         GeometryReader { geo in
             let narrow = geo.size.width < 600
             let width = live ?? (narrow || hidden ? 0 : clamp(CGFloat(openWidth), window: geo.size.width))
+            // shortcut: a fixed 720 for a title, the middle and the trailing part side by side; measure them if titles get longer.
+            let titleOnBar = width > 0 && geo.size.width - width - 1 >= 720
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     if width > 0 {
@@ -84,8 +86,9 @@ struct SidebarScaffold<Side: View, Content: View, Footer: View>: View {
                         .environment(\.uuobCompact, narrow)
                         .environment(\.uuobTop, buttons.below)
                         .environment(\.uuobBar, buttons.rowFoot)
+                        .environment(\.uuobTitleOnBar, titleOnBar)
                         .overlayPreferenceValue(ToolbarKey.self, alignment: .top) { bar in
-                            ToolbarLine(bar: bar, buttons: buttons, lead: width > 0 ? 0 : buttons.toggleEnd + 8, compact: narrow)
+                            ToolbarLine(bar: bar, buttons: buttons, lead: width > 0 ? 0 : buttons.toggleEnd + 8, compact: narrow, title: titleOnBar)
                         }
                 }
                 // The edge to drag.
@@ -212,9 +215,11 @@ extension SidebarScaffold where Footer == EmptyView {
 
 // MARK: - The toolbar on the buttons' line
 
-/// What a page puts on the window buttons' line: its middle (Calendar's
-/// Day / Week / Month) and its trailing actions (a +, Edit, Share).
+/// What a page puts on the window buttons' line: its title (only while
+/// `uuobTitleOnBar`), its middle (Calendar's Day / Week / Month) and its
+/// trailing actions (a +, Edit, Share).
 struct ToolbarItems {
+    var leading: AnyView?
     var center: AnyView?
     var trailing: AnyView?
 }
@@ -224,6 +229,7 @@ private struct ToolbarKey: PreferenceKey {
     /// The page shown last (the innermost) wins, part by part.
     static func reduce(value: inout ToolbarItems, nextValue: () -> ToolbarItems) {
         let n = nextValue()
+        if n.leading != nil { value.leading = n.leading }
         if n.center != nil { value.center = n.center }
         if n.trailing != nil { value.trailing = n.trailing }
     }
@@ -232,11 +238,18 @@ private struct ToolbarKey: PreferenceKey {
 extension View {
     /// Puts controls on the window buttons' line (`SidebarScaffold`): `center`
     /// over the middle of the content, `trailing` at the page's right margin.
-    func uuobToolbar<C: View, T: View>(@ViewBuilder center: () -> C, @ViewBuilder trailing: () -> T) -> some View {
-        let c = center(), t = trailing()
+    /// `leading`: the page's title, at its left margin, shown only while
+    /// `uuobTitleOnBar` (the page then leaves out its own title row).
+    func uuobToolbar<L: View, C: View, T: View>(@ViewBuilder leading: () -> L, @ViewBuilder center: () -> C, @ViewBuilder trailing: () -> T) -> some View {
+        let l = leading(), c = center(), t = trailing()
         return preference(key: ToolbarKey.self, value: ToolbarItems(
+            leading: L.self == EmptyView.self ? nil : AnyView(l),
             center: C.self == EmptyView.self ? nil : AnyView(c),
             trailing: T.self == EmptyView.self ? nil : AnyView(t)))
+    }
+
+    func uuobToolbar<C: View, T: View>(@ViewBuilder center: () -> C, @ViewBuilder trailing: () -> T) -> some View {
+        uuobToolbar(leading: { EmptyView() }, center: center, trailing: trailing)
     }
 
     func uuobToolbar<T: View>(@ViewBuilder trailing: () -> T) -> some View {
@@ -254,10 +267,13 @@ private struct ToolbarLine: View {
     /// Room on the left (the toggle's, when the sidebar is closed).
     let lead: CGFloat
     let compact: Bool
+    /// The page's title goes on the line (`uuobTitleOnBar`).
+    let title: Bool
 
     var body: some View {
-        BarLayout(lead: lead, trail: buttons.corner) {
-            // One subview each, whatever the page put in a slot.
+        BarLayout(lead: lead, trail: buttons.corner, side: PageFrame.side(compact: compact)) {
+            // One subview each, whatever the page put in a slot; the title in the narrow window's size.
+            HStack(spacing: 0) { if title, let l = bar.leading { l.fixedSize().environment(\.uuobCompact, true) } }
             HStack(spacing: 0) { if let c = bar.center { c.fixedSize() } }
             HStack(spacing: 0) { if let t = bar.trailing { t.fixedSize() } }
         }
@@ -268,21 +284,25 @@ private struct ToolbarLine: View {
     }
 }
 
-/// The middle part centred, the trailing part at the right; the middle moves
-/// left (never past `lead`) rather than run under the trailing part.
+/// The title at the page's left margin (`side`), the middle part centred,
+/// the trailing part at the right; the middle moves left (never past `lead`
+/// or the title) rather than run under the trailing part.
 private struct BarLayout: Layout {
     let lead: CGFloat
     let trail: CGFloat
+    let side: CGFloat
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? 0, height: WindowButtonsLine.control)
     }
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let c = subviews[0].sizeThatFits(.unspecified), t = subviews[1].sizeThatFits(.unspecified)
+        guard subviews.count == 3 else { return }
+        let l = subviews[0].sizeThatFits(.unspecified), c = subviews[1].sizeThatFits(.unspecified), t = subviews[2].sizeThatFits(.unspecified)
+        subviews[0].place(at: CGPoint(x: b.minX + side, y: b.midY), anchor: .leading, proposal: ProposedViewSize(l))
         let tx = b.maxX - trail - t.width
-        subviews[1].place(at: CGPoint(x: tx, y: b.midY), anchor: .leading, proposal: ProposedViewSize(t))
-        let x = max(b.minX + lead, min(b.midX - c.width / 2, tx - (t.width > 0 ? 12 : 0) - c.width))
-        subviews[0].place(at: CGPoint(x: x, y: b.midY), anchor: .leading, proposal: ProposedViewSize(c))
+        subviews[2].place(at: CGPoint(x: tx, y: b.midY), anchor: .leading, proposal: ProposedViewSize(t))
+        let start = l.width > 0 ? side + l.width + 12 : lead
+        let x = max(b.minX + start, min(b.midX - c.width / 2, tx - (t.width > 0 ? 12 : 0) - c.width))
+        subviews[1].place(at: CGPoint(x: x, y: b.midY), anchor: .leading, proposal: ProposedViewSize(c))
     }
 }
 
@@ -502,17 +522,15 @@ struct DetailSheet<Actions: View, Content: View, Footer: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .uuobFirstLine, spacing: 4) {
-                    Text(title).font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
-                        .frame(maxWidth: .infinity, alignment: .leading).sheetTitleLine().textSelection(.enabled)
-                    actions()
-                    IconButton("close", help: "Close (Esc)", edge: .trailing, action: onClose).keyboardShortcut(.cancelAction)
-                }
+                Text(title).font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 content()
                 footer()
             }
-            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topWithButtons)
+            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topUnderClose)
         }
+        .sheetScroll()
+        .sheetCorner(onClose: onClose, actions: actions)
         .frame(width: sheetWidth(460)).frame(minHeight: 160, maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
         .background(Look.elevated)
@@ -547,13 +565,9 @@ struct EditSheet<Under: View, Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .uuobFirstLine, spacing: 4) {
-                    TextField(placeholder, text: $title).textFieldStyle(.plain)
-                        .font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
-                        .sheetTitleLine()
-                        .onSubmit { if canSave { onSave() } }
-                    IconButton("close", help: "Cancel (Esc)", edge: .trailing, action: onCancel).keyboardShortcut(.cancelAction)
-                }
+                TextField(placeholder, text: $title).textFieldStyle(.plain)
+                    .font(.system(size: SheetTitle.size, weight: .semibold)).tracking(-0.2)
+                    .onSubmit { if canSave { onSave() } }
                 under().padding(.top, 4).padding(.bottom, 8)
                 content()
                 HStack(spacing: 8) {
@@ -569,8 +583,10 @@ struct EditSheet<Under: View, Content: View>: View {
                 .padding(.top, 16)
                 .environment(\.uuobControl, SheetTitle.rowButton)
             }
-            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topWithButtons)
+            .padding(.horizontal, SheetTitle.side).padding(.bottom, SheetTitle.side).padding(.top, SheetTitle.topUnderClose)
         }
+        .sheetScroll()
+        .sheetCorner(help: "Cancel (Esc)", onClose: onCancel)
         .frame(width: sheetWidth(460)).frame(maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
         .background(Look.elevated)

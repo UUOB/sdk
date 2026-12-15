@@ -3,7 +3,7 @@
 //! editor, the empty state, list rows, the quiet tints, and the keys every
 //! app answers to. Each app puts its own rows inside.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use relm4::adw::prelude::*;
@@ -43,6 +43,8 @@ button.sidebar-row.selected .sidebar-title { font-weight: 600; }
 button.sidebar-row .dim-label { font-size: $SECONDARY; }
 .toolbar-title { font-size: $TITLE; font-weight: 700; letter-spacing: -0.75px; }
 .toolbar-title.compact, .page-column.narrow .toolbar-title { font-size: $TITLE_NARROW; letter-spacing: -0.6px; }
+/* a page's title on the header row (`set_bar_title`): the compact size */
+.scaffold-bar-title .toolbar-title { font-size: $TITLE_NARROW; letter-spacing: -0.6px; }
 .page-toolbar { margin-bottom: 16px; }
 .page-toolbar.compact, .page-column.narrow .page-toolbar { margin-bottom: 12px; }
 /* The page column (`page_column`): $SIDE at the sides, 48 at the bottom; $SIDE_NARROW in a narrow window.
@@ -55,6 +57,12 @@ button.plus-btn:hover { background-image: linear-gradient(alpha(white, 0.14), al
 .sheet-title { font-size: $SHEET_TITLE; font-weight: 600; letter-spacing: -0.4px; }
 /* A sheet's title: its first line centred on the $CONTROL buttons beside it (`sheet_head`). */
 .sheet-head > .sheet-title { margin-top: 2px; }
+/* P34: a sheet with ✕: the title's capitals 40 under the sheet's top (SHEET_TOP 12 + 23 + the 20 px title's
+   5 above its capitals; the 32 title field's text has 9), and ✕ (with any action before it) in the top-right
+   corner, its 32 box 10 in from both edges (the head starts SHEET_TOP down, 20 in). */
+.sheet-head.with-close > .sheet-title { margin-top: 23px; }
+.sheet-head.with-close > entry.sheet-title-edit { margin-top: 19px; }
+.sheet-corner { margin-top: -2px; margin-right: -10px; }
 entry.sheet-title-edit { font-size: $SHEET_TITLE; font-weight: 600; letter-spacing: -0.4px; background: none; border: none; box-shadow: none; outline: none; padding: 0; min-height: $CONTROL; }
 .empty-tile { min-width: 52px; min-height: 52px; border-radius: 15px; background: @uuob_surface2; }
 .empty-headline { font-size: 16px; font-weight: 600; color: @uuob_text2; }
@@ -100,7 +108,20 @@ pub struct SidebarScaffold {
     start: gtk::Box,
     center: gtk::Box,
     end: gtk::Box,
+    bar: Rc<RefCell<Option<BarTitle>>>,
 }
+
+/// A page's title that goes up on the header row when there is room (`set_bar_title`).
+struct BarTitle {
+    title: gtk::Widget,
+    home: gtk::Box,
+    hexpand: bool,
+    on_change: Box<dyn Fn(bool)>,
+}
+
+/// The content width from which a page's title sits on the header row (sidebar open).
+// shortcut: fixed 720 threshold, measure the parts if titles get longer
+pub const TITLE_ON_BAR: i32 = 720;
 
 /// Where the toggle sits: as far from the window's left edge as from its top
 /// edge (P27), centred in the header row as GTK centres: (52 − 33) / 2 = 9.
@@ -156,6 +177,11 @@ impl SidebarScaffold {
         let content_reserve = reserve();
         let start_line = gtk::Box::builder().spacing(0).build();
         start_line.append(&content_reserve);
+        // The page's title, when it is up here: at the page's left margin over a full-width page
+        // column, 12 clear of the centred controls (the bar's own 6 and 6 more).
+        // (2 down: a centred line box puts the capitals 1 high; this centres them on the row.)
+        let bar_title = gtk::Box::builder().valign(gtk::Align::Center).margin_top(2).margin_start(crate::size::SIDE - HEAD_PAD).margin_end(6).css_classes(["scaffold-bar-title"]).visible(false).build();
+        start_line.append(&bar_title);
         start_line.append(&start);
         let content_header = adw::HeaderBar::builder().show_start_title_buttons(false).title_widget(&center).build();
         content_header.pack_start(&start_line);
@@ -333,8 +359,36 @@ impl SidebarScaffold {
                 }
             })
         };
+        // The page's title on the header row while the sidebar is open (not over the content, not
+        // closed) and the content is at least TITLE_ON_BAR wide; back in its own row otherwise.
+        let bar: Rc<RefCell<Option<BarTitle>>> = Rc::new(RefCell::new(None));
+        {
+            let (bar, column, holder) = (bar.clone(), column.clone(), holder.clone());
+            let on_bar = Cell::new(false);
+            root.add_tick_callback(move |_, _| {
+                let fits = column.is_visible() && holder.width() >= TITLE_ON_BAR;
+                if fits != on_bar.get()
+                    && let Some(b) = bar.borrow().as_ref()
+                {
+                    on_bar.set(fits);
+                    if let Some(p) = b.title.parent().and_downcast::<gtk::Box>() {
+                        p.remove(&b.title);
+                    }
+                    if fits {
+                        b.title.set_hexpand(false);
+                        bar_title.append(&b.title);
+                    } else {
+                        b.title.set_hexpand(b.hexpand);
+                        b.home.append(&b.title);
+                    }
+                    bar_title.set_visible(fits);
+                    (b.on_change)(fits);
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         apply();
-        SidebarScaffold { root, toggle, close, footer, header_start, start, center, end }
+        SidebarScaffold { root, toggle, close, footer, header_start, start, center, end, bar }
     }
 
     pub fn widget(&self) -> gtk::Widget {
@@ -380,6 +434,17 @@ impl SidebarScaffold {
 
     pub fn set_end(&self, widget: &impl IsA<gtk::Widget>) {
         put(&self.end, widget);
+    }
+
+    /// Lets the page's `title` (a `toolbar-title`, the only child of `home`, its
+    /// place in the page) go up to the header row's left end, at the compact
+    /// size, while the sidebar is open and the content is at least
+    /// `TITLE_ON_BAR` wide. `on_change(true)` says it is up there, so the page
+    /// can drop its own title row; `on_change(false)` that it is back in `home`.
+    pub fn set_bar_title(&self, title: &impl IsA<gtk::Widget>, home: &gtk::Box, on_change: impl Fn(bool) + 'static) {
+        let title = title.clone().upcast::<gtk::Widget>();
+        let hexpand = title.hexpands();
+        *self.bar.borrow_mut() = Some(BarTitle { title, home: home.clone(), hexpand, on_change: Box::new(on_change) });
     }
 
     /// Opens or closes the sidebar (the Toggle Sidebar shortcut).
@@ -615,7 +680,7 @@ pub struct EditSheet {
 pub fn edit_sheet(placeholder: &str, title: &str, is_new: bool, on_save: impl Fn() -> bool + 'static, on_delete: Option<Box<dyn Fn()>>) -> EditSheet {
     let dialog = adw::Dialog::builder().content_width(460).build();
     let col = sheet_column();
-    // The title field is 40 high, its text centred: 2 above the ✕ keeps the two on one line, and the column starts 3 higher.
+    // The title field's capitals 40 under the sheet's top and ✕ in its corner: `sheet_head` with a close (P34).
     col.set_margin_top(SHEET_TOP);
     let entry = gtk::Entry::builder().placeholder_text(placeholder).text(title).hexpand(true).css_classes(["sheet-title-edit"]).build();
     let close = icon_btn("close", crate::size::GLYPH, "Cancel (Esc)");
@@ -710,14 +775,23 @@ pub fn sheet_head(title: &impl IsA<gtk::Widget>, actions: &[gtk::Widget], close:
     title.set_valign(gtk::Align::Start);
     title.set_hexpand(true);
     head.append(title);
+    // With ✕ (P34): the title lower, ✕ and the actions before it in the sheet's top-right corner.
+    let corner = match close {
+        Some(_) => {
+            head.add_css_class("with-close");
+            let c = gtk::Box::builder().spacing(4).valign(gtk::Align::Start).css_classes(["sheet-corner"]).build();
+            head.append(&c);
+            c
+        }
+        None => head.clone(),
+    };
     for a in actions {
         a.set_valign(gtk::Align::Start);
-        head.append(a);
+        corner.append(a);
     }
     if let Some(c) = close {
         c.set_valign(gtk::Align::Start);
-        c.add_css_class("edge-end");
-        head.append(c);
+        corner.append(c);
     }
     head
 }
