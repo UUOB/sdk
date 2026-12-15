@@ -132,7 +132,8 @@ struct Gate<Content: View>: View {
     @Bindable var updater: Updater
     @ViewBuilder var content: () -> Content
 
-    private enum Step { case checking, unreachable, connect, waiting, ready }
+    /// tooOld: UUOB is older than this app needs.
+    private enum Step { case checking, unreachable, connect, waiting, ready, tooOld }
     @State private var step: Step = .checking
     @State private var offline = false
     @State private var asking = false
@@ -161,7 +162,7 @@ struct Gate<Content: View>: View {
             await check()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if (step == .unreachable || offline) && !busy { await check() }
+                if (step == .unreachable || step == .tooOld || offline) && !busy { await check() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -191,7 +192,7 @@ struct Gate<Content: View>: View {
         if step == .waiting { return }
         if s == "unreachable" && step == .ready { offline = true; return }
         offline = false
-        step = s == "connected" ? .ready : s == "disconnected" ? .connect : .unreachable
+        step = s == "connected" ? .ready : s == "disconnected" ? .connect : s == "too_old" ? .tooOld : .unreachable
     }
 
     private func connect(withCode: Bool) {
@@ -216,7 +217,7 @@ struct Gate<Content: View>: View {
                     // Connected before (or refused): only a code from UUOB connects it now.
                     if !withCode && error.code == "permission_denied" { useCode = true }
                     // A refused code leaves the user where they typed it.
-                    step = error.code == "unreachable" ? .unreachable : withCode ? from : .connect
+                    step = error.code == "unreachable" ? .unreachable : error.code == "too_old" ? .tooOld : withCode ? from : .connect
                 }
             }
             busy = false
@@ -248,6 +249,12 @@ struct Gate<Content: View>: View {
             }
             .padding(.bottom, 24)
             switch step {
+            case .tooOld:
+                title("Update UUOB")
+                lead(uuob.client.remote()
+                     ? "\(app.name) needs a newer UUOB than the one on \(uuob.client.device() ?? "your other device"). Update UUOB there, and \(app.name) continues by itself."
+                     : "\(app.name) needs a newer UUOB. Update UUOB on this device, and \(app.name) continues by itself.")
+                looking("Waiting for the update…")
             case .unreachable:
                 title("\(app.name) needs UUOB")
                 lead("\(app.name) has no server of its own. It keeps your \(app.noun) in UUOB, on your own devices, end-to-end encrypted.")

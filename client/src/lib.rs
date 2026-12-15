@@ -27,7 +27,7 @@ pub mod update;
 uniffi::setup_scaffolding!();
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map, Value as Json, json};
@@ -64,6 +64,8 @@ pub enum State {
     Disconnected,
     /// No UUOB to talk to right now.
     Unreachable,
+    /// UUOB is there but older than this app needs (see [`Client::set_needs_api`]).
+    TooOld,
 }
 
 impl State {
@@ -72,6 +74,7 @@ impl State {
             State::Connected => "connected",
             State::Disconnected => "disconnected",
             State::Unreachable => "unreachable",
+            State::TooOld => "too_old",
         }
     }
 }
@@ -117,6 +120,12 @@ impl UuobError {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The level of the local API a UUOB speaks, from its `GET /api` answer.
+/// UUOB before 0.5.9 doesn't say: it speaks level 1.
+fn api_level(hello: &Json) -> u32 {
+    hello["api"].as_u64().map_or(1, |n| n.min(u32::MAX as u64) as u32)
+}
 
 /// The settings every app shares until the user changes them.
 fn default_settings() -> Json {
@@ -169,6 +178,8 @@ struct Inner {
     prover: Mutex<Option<Prover>>,
     /// The server on the port has proven it is UUOB (or there is no need to).
     trusted: AtomicBool,
+    /// The lowest API level of UUOB's this app works with.
+    needs_api: AtomicU32,
 }
 
 impl Client {
@@ -197,6 +208,7 @@ impl Client {
             android_given: AtomicBool::new(false),
             prover: Mutex::new(None),
             trusted: AtomicBool::new(true),
+            needs_api: AtomicU32::new(1),
         }))
     }
 
@@ -225,6 +237,17 @@ impl Client {
     /// The name of the device UUOB runs on, once [`Client::check`] has seen it.
     pub fn device(&self) -> Option<String> {
         self.0.device.lock().unwrap().clone()
+    }
+
+    /// The lowest level of UUOB's local API this app works with (1 unless
+    /// set): raise it when the app starts using something a newer level
+    /// added. Against an older UUOB the app is [`State::TooOld`].
+    pub fn set_needs_api(&self, level: u32) {
+        self.0.needs_api.store(level, Relaxed);
+    }
+
+    fn fits(&self, hello: &Json) -> bool {
+        api_level(hello) >= self.0.needs_api.load(Relaxed)
     }
 
     /// UUOB is on another device (the app was linked with a code).
@@ -403,6 +426,9 @@ impl Client {
         *self.0.device.lock().unwrap() = hello["device"].as_str().map(Into::into);
         let remote = hello["remote"].as_bool().unwrap_or(false);
         self.0.remote.store(remote, Relaxed);
+        if !self.fits(&hello) {
+            return State::TooOld;
+        }
         if !self.has_token() {
             return if remote { State::Unreachable } else { State::Disconnected };
         }
@@ -453,6 +479,12 @@ impl Client {
         };
         *self.0.token.lock().unwrap() = Some(token.clone());
         self.0.store.set_token(Some(&token));
+        // Connected, but kept waiting (no live changes) until UUOB is new enough.
+        if let Ok(hello) = self.request("", None).await
+            && !self.fits(&hello)
+        {
+            return Err(Error::new("too_old", "UUOB needs an update first"));
+        }
         self.follow();
         self.emit(Event::State(State::Connected));
         self.register_android().await;
@@ -995,4 +1027,21 @@ fn encode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_levels() {
+        let c = Client::new(App { id: "t".into(), name: "T".into(), android_package: None }, std::env::temp_dir().join("uuob-api-level-test"));
+        // A UUOB that doesn't say its level speaks 1, which every app needs at least.
+        assert!(c.fits(&json!({ "uuob": "0.5.8" })));
+        c.set_needs_api(2);
+        assert!(!c.fits(&json!({ "uuob": "0.5.8" })));
+        assert!(!c.fits(&json!({ "api": 1 })));
+        assert!(c.fits(&json!({ "api": 2 })));
+        assert!(c.fits(&json!({ "api": 3 })));
+    }
 }

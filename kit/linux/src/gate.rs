@@ -21,6 +21,8 @@ enum Step {
     Connect,
     Waiting,
     Ready,
+    /// UUOB is older than this app needs.
+    TooOld,
 }
 
 struct Inner {
@@ -108,7 +110,7 @@ impl Gate {
             let mut first = true;
             loop {
                 let Some(g) = weak.upgrade().map(Gate) else { return };
-                let away = g.0.step.get() == Step::Unreachable || g.0.offline.get();
+                let away = matches!(g.0.step.get(), Step::Unreachable | Step::TooOld) || g.0.offline.get();
                 if (first || away) && !g.0.busy.get() {
                     g.check().await;
                 }
@@ -167,6 +169,7 @@ impl Gate {
             State::Connected => Step::Ready,
             State::Disconnected => Step::Connect,
             State::Unreachable => Step::Unreachable,
+            State::TooOld => Step::TooOld,
         });
     }
 
@@ -198,7 +201,12 @@ impl Gate {
                         g.0.use_code.set(true);
                     }
                     // A refused code leaves the user where they typed it.
-                    g.set(if e.code() == "unreachable" { Step::Unreachable } else if with_code { from } else { Step::Connect });
+                    g.set(match e.code() {
+                        "unreachable" => Step::Unreachable,
+                        "too_old" => Step::TooOld,
+                        _ if with_code => from,
+                        _ => Step::Connect,
+                    });
                 }
             }
         });
@@ -239,7 +247,7 @@ impl Gate {
         let clamp = adw::Clamp::builder().maximum_size(420).child(&column).build();
         i.page.append(&clamp);
 
-        let pair = gtk::Box::builder().spacing(14).halign(gtk::Align::Center).build();
+        let pair = gtk::Box::builder().spacing(14).halign(gtk::Align::Center).margin_bottom(24).build();
         pair.append(&tile(&i.info, 68));
         let dots = gtk::Label::builder().label("• • •").css_classes(["dim-label"]).build();
         pair.append(&dots);
@@ -295,6 +303,16 @@ impl Gate {
             row
         };
         match i.step.get() {
+            Step::TooOld => {
+                column.append(&title("Update UUOB"));
+                column.append(&lead(&if i.client.remote() {
+                    let device = i.client.device().unwrap_or_else(|| "your other device".into());
+                    format!("{name} needs a newer UUOB than the one on {device}. Update UUOB there, and {name} continues by itself.")
+                } else {
+                    format!("{name} needs a newer UUOB. Update UUOB on this device, and {name} continues by itself.")
+                }));
+                column.append(&looking("Waiting for the update…"));
+            }
             Step::Unreachable => {
                 column.append(&title(&format!("{name} needs UUOB")));
                 column.append(&lead("Install UUOB on this device and open it."));

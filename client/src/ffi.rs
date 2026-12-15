@@ -73,11 +73,16 @@ impl UuobClient {
         self.client.remote()
     }
 
+    /// The lowest level of UUOB's local API this app works with (1 unless set).
+    pub fn set_needs_api(&self, level: u32) {
+        self.client.set_needs_api(level)
+    }
+
     pub fn pending(&self) -> u32 {
         self.client.pending() as u32
     }
 
-    /// `connected`, `disconnected` or `unreachable`.
+    /// `connected`, `disconnected`, `unreachable` or `too_old`.
     pub async fn check(&self) -> String {
         self.client.check().await.as_str().into()
     }
@@ -97,7 +102,7 @@ impl UuobClient {
     }
 
     /// Waits for the next change: `{"type":"changed","container":"…"|"*"}`,
-    /// `{"type":"state","state":"connected"|"disconnected"|"unreachable"}`,
+    /// `{"type":"state","state":"connected"|"disconnected"|"unreachable"|"too_old"}`,
     /// `{"type":"asking","asking":true|false}` or `{"type":"settings","settings":{…}}`.
     pub async fn next_event(&self) -> String {
         let mut rx = self.events.lock().await;

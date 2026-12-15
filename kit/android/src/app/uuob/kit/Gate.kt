@@ -83,7 +83,8 @@ data class AppInfo(
   val version: String,
 )
 
-private enum class Step { Checking, Unreachable, Connect, Waiting, Ready }
+/** TooOld: UUOB is older than this app needs. */
+private enum class Step { Checking, Unreachable, Connect, Waiting, Ready, TooOld }
 
 /** A code is a number and three words, like 42-amber-river-falcon. */
 private fun codeOk(code: String) = code.split(Regex("[^a-zA-Z0-9]+")).count { it.isNotEmpty() } == 4
@@ -125,6 +126,7 @@ fun Gate(content: @Composable () -> Unit) {
     step = when (s) {
       "connected" -> Step.Ready
       "disconnected" -> Step.Connect
+      "too_old" -> Step.TooOld
       else -> Step.Unreachable
     }
     if (step == Step.Ready) offline = false
@@ -152,7 +154,12 @@ fun Gate(content: @Composable () -> Unit) {
           // Connected before (or refused): only a code from UUOB connects it now.
           if (!withCode && e.code == "permission_denied") useCode = true
           // A refused code leaves the user where they typed it.
-          step = if (e.code == "unreachable") Step.Unreachable else if (withCode) from else Step.Connect
+          step = when {
+            e.code == "unreachable" -> Step.Unreachable
+            e.code == "too_old" -> Step.TooOld
+            withCode -> from
+            else -> Step.Connect
+          }
         }
       } finally {
         busy = false
@@ -176,7 +183,7 @@ fun Gate(content: @Composable () -> Unit) {
     check()
     while (true) {
       delay(3000)
-      if ((step == Step.Unreachable || offline) && !busy) check()
+      if ((step == Step.Unreachable || step == Step.TooOld || offline) && !busy) check()
     }
   }
   // Back in front: a frozen stream starts afresh.
@@ -216,6 +223,14 @@ fun Gate(content: @Composable () -> Unit) {
         }
       }
       when (step) {
+        Step.TooOld -> {
+          Title("Update UUOB")
+          Lead(
+            if (client.remote()) "${app.name} needs a newer UUOB than the one on ${client.device() ?: "your other device"}. Update UUOB there, and ${app.name} continues by itself."
+            else "${app.name} needs a newer UUOB. Update UUOB on this device, and ${app.name} continues by itself."
+          )
+          Looking("Waiting for the update…")
+        }
         Step.Unreachable -> {
           Title("${app.name} needs UUOB")
           Lead("Install UUOB on this device and open it.")
