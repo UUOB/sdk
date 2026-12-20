@@ -313,7 +313,7 @@ fun DetailSheet(title: String, onClose: () -> Unit, actions: @Composable RowScop
     // 12 between the round buttons, so each keeps a full 48 to tap.
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       SheetTitle(title, Modifier.weight(1f))
-      // On the title's first line (its caps' middle), the ✕'s glyph on the sheet's 22 edge.
+      // On the title's first line (its caps' middle), the ✕'s glyph on the sheet's 20 edge.
       Row(Modifier.offset(y = SheetTitleCap / 2 - 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         actions()
         IconBtn("close", onClose, size = 19.dp, description = "Close", edge = Edge.End)
@@ -357,7 +357,7 @@ fun EditSheet(
       }
       return@WebSheet
     }
-    // The title as the card shows it (caps 20 from the top, wrapping, not cut), ✕ on its first line.
+    // The title as the card shows it (caps 26 from the top, wrapping, not cut), ✕ on its first line.
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       // Wraps like the card's title but stays one line of text: the keyboard shows Done, a typed Enter is dropped.
       WebField(title, { onTitle(it.replace("\n", "")) }, Modifier.weight(1f).capTop(SheetTitleCap), placeholder = placeholder, singleLine = false, minHeight = 0.dp, border = false,

@@ -233,7 +233,7 @@ fun Modifier.focusRing(source: androidx.compose.foundation.interaction.Interacti
   }
 }
 
-/** Which side an icon button sits on, so its visible glyph (not its round 36 box) lines up with the edge. */
+/** Which side an icon button sits on, so its visible glyph (not its round 40 box) lines up with the edge. */
 enum class Edge { None, Start, End }
 
 /**
@@ -249,21 +249,24 @@ fun inkShift(icon: String, size: Dp, box: Dp, edge: Edge): Dp {
   return if (edge == Edge.Start) (-(pad + (b.left - half) * k)).dp else (box.value - (pad + (b.right + half) * k)).dp
 }
 
-/** `.icon-btn`: a round 40 button (touched in 48) with a grey 22 icon. `edge`: on a row's or toolbar's end or start, its glyph lines up with that edge. */
+/**
+ * `.icon-btn`: a round 40 button (touched in 48) with a grey 22 icon. `edge`: on a row's or toolbar's end or start,
+ * its glyph lines up with that edge; the whole button moves there (its touch, press circle, focus ring and hint), so a
+ * tap is centred on what is drawn. An offset changes nothing in the layout.
+ */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun IconBtn(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = Tokens.text2, description: String, edge: Edge = Edge.None) {
   val source = remember { MutableInteractionSource() }
   val shift = remember(icon, size, edge) { inkShift(icon, size, 40.dp, edge) }
   // What it does, on a long press or with a mouse resting on it; read out as its label.
-  TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(description) } }, rememberTooltipState()) {
-    // Only the drawing moves: the 36 box (and the 48 it is touched in) stays where it was laid out, on the screen.
+  TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(description) } }, rememberTooltipState(), modifier = modifier.offset(x = shift)) {
     val pressed by source.collectIsPressedAsState()
     Box(
-      modifier.size(40.dp).focusRing(source, CircleShape, shift).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+      Modifier.size(40.dp).focusRing(source, CircleShape).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
       contentAlignment = Alignment.Center,
     ) {
-      Box(Modifier.offset(x = shift).size(40.dp).clip(CircleShape).background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent), contentAlignment = Alignment.Center) {
+      Box(Modifier.size(40.dp).clip(CircleShape).background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent), contentAlignment = Alignment.Center) {
         Icon24(icon, size = size, tint = tint)
       }
     }
@@ -401,9 +404,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
   Text(text.uppercase(), modifier, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tokens.text3, letterSpacing = 0.5.sp)
 }
 
-/** `.scrim` + `.sheet`: a card (460 wide at most, 20 of room inside) that pops up over the dimmed screen; a tap outside closes it. */
+/** `.scrim` + `.sheet`: a card (460 wide at most; inside, 20 at the sides and 26 above and below, or `padding` all round) that pops up over the dimmed screen; a tap outside closes it. */
 @Composable
-fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp? = null, content: @Composable ColumnScope.() -> Unit) {
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -420,7 +423,7 @@ fun WebSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, padding: Dp =
           .shadow(24.dp, RoundedCornerShape(26.dp))
           .clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface).border(Tokens.border, RoundedCornerShape(26.dp))
           .clickable(remember { MutableInteractionSource() }, null) {}
-          .verticalScroll(rememberScrollState()).padding(padding),
+          .verticalScroll(rememberScrollState()).then(if (padding == null) Modifier.padding(horizontal = 20.dp, vertical = 26.dp) else Modifier.padding(padding)),
         content = content,
       )
     }

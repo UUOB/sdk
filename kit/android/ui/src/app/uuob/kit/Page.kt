@@ -69,8 +69,8 @@ fun Toast(text: String, modifier: Modifier = Modifier, warn: Boolean = false, on
 
 /**
  * Lays a text out so its first line's capital letters start at the top: the line box's room above the
- * caps (half the leading and the font's ascent) is taken off. A sheet title then sits 16 from the sheet's
- * top edge, like its 20 from the side. `capHeight`: from the caps' top to the first baseline at this size.
+ * caps (half the leading and the font's ascent) is taken off. A sheet title's caps then start right at the
+ * sheet's 26 of room above. `capHeight`: from the caps' top to the first baseline at this size.
  */
 fun Modifier.capTop(capHeight: Dp): Modifier = layout { m, c ->
   val p = m.measure(c)
@@ -85,7 +85,7 @@ fun Modifier.capTop(capHeight: Dp): Modifier = layout { m, c ->
  */
 val SheetTitleCap = 16.6.dp
 
-/** A sheet's title: 22, semibold, its caps 20 from the sheet's top (see [capTop]). */
+/** A sheet's title: 22, semibold, its caps 26 from the sheet's top (see [capTop]). */
 @Composable
 fun SheetTitle(text: String, modifier: Modifier = Modifier, center: Boolean = false) =
   Text(

@@ -98,7 +98,7 @@ object UuobSettings {
 @Composable
 fun SettingsSheet(onClose: () -> Unit, week: Boolean = false, content: @Composable ColumnScope.() -> Unit = {}) {
   val app = Uuob.app
-  // The kit's sheet header: the title's caps 22 from the top, the ✕'s glyph on the 22 edge, on the title's line.
+  // The kit's sheet header: the title's caps 26 from the top, the ✕'s glyph on the 20 edge, on the title's line.
   DetailSheet("Settings", onClose) {
     SettingsGroup("All your apps") {
       val looks = listOf("system", "light", "dark", "oled")
