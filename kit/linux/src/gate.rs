@@ -31,6 +31,8 @@ struct Inner {
     stack: gtk::Stack,
     page: gtk::Box,
     note: gtk::Label,
+    /// The window's buttons, and where to drag it, until the app's own header row is there.
+    bar: adw::HeaderBar,
     step: Cell<Step>,
     offline: Cell<bool>,
     asking: Cell<bool>,
@@ -54,6 +56,7 @@ impl Gate {
         stack.add_named(&scroll, Some("gate"));
         stack.add_named(&gtk::Box::new(gtk::Orientation::Vertical, 0), Some("checking"));
         let note = gtk::Label::builder().wrap(true).justify(gtk::Justification::Center).halign(gtk::Align::Center).valign(gtk::Align::End).css_classes(["uuob-note"]).visible(false).build();
+        let bar = adw::HeaderBar::builder().show_title(false).valign(gtk::Align::Start).css_classes(["flat"]).build();
         let step = if client.has_token() { Step::Ready } else { Step::Checking };
         let gate = Gate(Rc::new(Inner {
             info,
@@ -61,6 +64,7 @@ impl Gate {
             stack,
             page,
             note,
+            bar,
             step: Cell::new(step),
             offline: Cell::new(false),
             asking: Cell::new(false),
@@ -133,6 +137,7 @@ impl Gate {
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&self.0.stack));
         overlay.add_overlay(&self.0.note);
+        overlay.add_overlay(&self.0.bar);
         overlay.upcast()
     }
 
@@ -235,8 +240,10 @@ impl Gate {
     fn render(&self) {
         let i = &self.0;
         self.render_note();
+        let ready = i.step.get() == Step::Ready && i.stack.child_by_name("ready").is_some();
+        i.bar.set_visible(!ready);
         match i.step.get() {
-            Step::Ready if i.stack.child_by_name("ready").is_some() => return i.stack.set_visible_child_name("ready"),
+            Step::Ready if ready => return i.stack.set_visible_child_name("ready"),
             Step::Checking | Step::Ready => return i.stack.set_visible_child_name("checking"),
             _ => i.stack.set_visible_child_name("gate"),
         }
@@ -364,17 +371,21 @@ impl Gate {
 }
 
 /// The Update button for the app's header bar: hidden until a newer version
-/// is published at `feed`. On Linux the app is updated with the system's
-/// packages, so it says so instead of installing.
+/// is published at `feed`. On Linux the app is a system package, so it
+/// downloads the new one (in the browser) for the system to install.
 pub fn update_button(feed: &'static str, version: String) -> gtk::Button {
     let b = gtk::Button::builder().css_classes(["btn", "primary", "sm"]).valign(gtk::Align::Center).visible(false).build();
     let shown = b.clone();
     glib::spawn_future_local(async move {
         let v = version.clone();
-        let newer = uuob_client::runtime().spawn_blocking(move || uuob_client::update::check(feed, &v)).await.ok().and_then(|r| r.ok()).flatten();
-        if let Some(n) = newer {
+        let newer = uuob_client::runtime().spawn_blocking(move || uuob_client::update::find(feed, &v)).await.ok().and_then(|r| r.ok()).flatten();
+        if let Some((n, address)) = newer {
             shown.set_label(&format!("Update to {n}"));
-            shown.set_tooltip_text(Some("Update with your system’s packages."));
+            shown.set_tooltip_text(Some("Downloads the new version. Open the file to install it."));
+            shown.connect_clicked(move |b| {
+                let window = b.root().and_downcast::<gtk::Window>();
+                gtk::UriLauncher::new(&address).launch(window.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
+            });
             shown.set_visible(true);
         }
     });

@@ -6,16 +6,19 @@
 //!
 //! - Mac: the signed `.app.tar.gz` replaces this app; the app restarts.
 //! - Android: the signed APK is saved for the system installer.
-//! - Linux: the app is updated with the system's packages.
+//! - Linux: the app is a system package, which only the system may replace, so
+//!   the app opens the new package's address (`find`).
 
 mod feed;
 
 use serde_json::Value as Json;
 
-/// This device's name in the feed: `darwin-aarch64`, `android-aarch64`, …
+/// This device's name in the feed: `darwin-aarch64`, `android-aarch64`, …;
+/// on Linux `linux-x86_64-deb`, the app's package.
 fn target() -> String {
     let os = if cfg!(target_os = "macos") { "darwin" } else { std::env::consts::OS };
-    format!("{os}-{}", std::env::consts::ARCH)
+    let package = if cfg!(target_os = "linux") { "-deb" } else { "" };
+    format!("{os}-{}{package}", std::env::consts::ARCH)
 }
 
 fn get(url: &str) -> Result<Vec<u8>, String> {
@@ -31,7 +34,12 @@ fn newer(feed: &str, version: &str) -> Result<Option<(String, feed::File)>, Stri
 
 /// The newer version, if there is one.
 pub fn check(feed: &str, version: &str) -> Result<Option<String>, String> {
-    Ok(newer(feed, version)?.map(|(v, _)| v))
+    Ok(find(feed, version)?.map(|(v, _)| v))
+}
+
+/// The newer version and the address of its file for this device, if there is one.
+pub fn find(feed: &str, version: &str) -> Result<Option<(String, String)>, String> {
+    Ok(newer(feed, version)?.map(|(v, file)| (v, file.url)))
 }
 
 /// Downloads the newer version, checks its signature against `key`, and
