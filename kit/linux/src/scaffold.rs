@@ -146,20 +146,19 @@ impl SidebarScaffold {
         let peek = Rc::new(Cell::new(false));
 
         // The toggle and the app's header button (Update) after it: one overlay at
-        // the window's top left, over whichever header bar is there. Each header
-        // bar keeps the room it takes (`reserve`).
+        // the window's top left, over whichever header bar is there. `room` is how far
+        // they reach from the window's left, and 8 more: the sidebar is never narrower,
+        // and with it closed the content's header bar keeps that clear (`content_reserve`).
         let toggle_btn = icon_btn("sidebar", crate::size::GLYPH, "Toggle sidebar (Ctrl+Alt+S)");
         toggle_btn.add_css_class("top");
         let header_start = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
         let lead = gtk::Box::builder().spacing(8).css_classes(["scaffold-lead"]).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(TOGGLE_X).margin_top(crate::size::TOP_INSET).build();
         lead.append(&toggle_btn);
         lead.append(&header_start);
-        let reserve = || gtk::Box::builder().width_request(TOGGLE_X + crate::size::TOP_CONTROL + 8 - HEAD_PAD).build();
+        let room = Rc::new(Cell::new(TOGGLE_X + crate::size::TOP_CONTROL + 8));
 
         let column = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(false).css_classes(["sidebar-col"]).build();
         let header = adw::HeaderBar::builder().show_title(false).show_start_title_buttons(false).show_end_title_buttons(false).build();
-        let side_reserve = reserve();
-        header.pack_start(&side_reserve);
         column.append(&header);
         let side_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["sidebar-inner"]).build();
         side_inner.append(sidebar);
@@ -174,7 +173,7 @@ impl SidebarScaffold {
         let start = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
         let center = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
         let end = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
-        let content_reserve = reserve();
+        let content_reserve = gtk::Box::builder().width_request(room.get() - HEAD_PAD).build();
         let start_line = gtk::Box::builder().spacing(0).build();
         start_line.append(&content_reserve);
         // The page's title, when it is up here: at the page's left margin over a full-width page
@@ -206,8 +205,6 @@ impl SidebarScaffold {
         dim.add_css_class("peek-dim");
         let peek_col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).css_classes(["sidebar-col", "sidebar-peek"]).build();
         let peek_header = adw::HeaderBar::builder().show_title(false).show_start_title_buttons(false).show_end_title_buttons(false).build();
-        let peek_reserve = reserve();
-        peek_header.pack_start(&peek_reserve);
         peek_col.append(&peek_header);
         let peek_foot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         peek_col.append(&peek_foot);
@@ -222,39 +219,23 @@ impl SidebarScaffold {
         dim.set_visible(false);
         peek_col.set_visible(false);
 
-        // The room the toggle and the header button take, in every header bar.
-        {
-            let (lead, header_start) = (lead.clone(), header_start.clone());
-            let reserves = [side_reserve.clone(), content_reserve.clone(), peek_reserve.clone()];
-            root.add_tick_callback(move |_, _| {
-                let extra = if header_start.is_visible() && header_start.first_child().is_some_and(|c| c.is_visible()) { header_start.width() + 8 } else { 0 };
-                let w = TOGGLE_X + crate::size::TOP_CONTROL + extra + 8 - HEAD_PAD;
-                for r in &reserves {
-                    if r.width_request() != w {
-                        r.set_width_request(w);
-                    }
-                }
-                let _ = &lead;
-                glib::ControlFlow::Continue
-            });
-        }
-
         let apply: Rc<dyn Fn()> = {
             let (column, side_scroll, peek_col, dim, footer, peek_foot) = (column.clone(), side_scroll.clone(), peek_col.clone(), dim.clone(), footer.clone(), peek_foot.clone());
             let (line, edge, root, content_reserve) = (line.clone(), edge.clone(), root.clone(), content_reserve.clone());
-            let (hidden, wide, live, narrow, peek) = (hidden.clone(), wide.clone(), live.clone(), narrow.clone(), peek.clone());
+            let (hidden, wide, live, narrow, peek, room) = (hidden.clone(), wide.clone(), live.clone(), narrow.clone(), peek.clone(), room.clone());
             Rc::new(move || {
                 let shape = live.get().unwrap_or_else(|| settled(hidden.get(), narrow.get(), wide.get(), root.width()));
-                let width = shape.width();
                 let open = shape != Fold::Hidden;
+                let width = if open { shape.width().max(room.get()) } else { 0 };
                 column.set_visible(open);
                 line.set_visible(open);
                 // Closed, the content's header row starts at the window's left: it keeps the toggle's room.
                 content_reserve.set_visible(!open);
+                content_reserve.set_width_request(room.get() - HEAD_PAD);
                 edge.set_margin_start((width - 4).max(0));
                 column.set_width_request(width);
                 let show_peek = narrow.get() && peek.get();
-                side_scroll.set_width_request(if show_peek { wide.get().min(root.width() - 48).max(MIN_WIDE) } else { width.max(MIN_WIDE) });
+                side_scroll.set_width_request(if show_peek { wide.get().min(root.width() - 48).max(MIN_WIDE).max(room.get()) } else { width.max(MIN_WIDE) });
                 // The one sidebar moves into the overlay while it is shown there, its foot with it.
                 let in_peek = side_scroll.parent().is_some_and(|p| p == peek_col.clone().upcast::<gtk::Widget>());
                 if show_peek && !in_peek {
@@ -272,6 +253,18 @@ impl SidebarScaffold {
                 dim.set_visible(show_peek);
             })
         };
+        // The header button (Update) comes and goes.
+        {
+            let (header_start, room, apply) = (header_start.clone(), room.clone(), apply.clone());
+            root.add_tick_callback(move |_, _| {
+                let extra = if header_start.is_visible() && header_start.first_child().is_some_and(|c| c.is_visible()) { header_start.width() + 8 } else { 0 };
+                let r = TOGGLE_X + crate::size::TOP_CONTROL + extra + 8;
+                if room.replace(r) != r {
+                    apply();
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         let toggle: Rc<dyn Fn()> = {
             let (hidden, narrow, peek, apply, hidden_file) = (hidden.clone(), narrow.clone(), peek.clone(), apply.clone(), hidden_file.clone());
             Rc::new(move || {
