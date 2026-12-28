@@ -19,7 +19,8 @@ pub(crate) const CSS: &str = "
    P28) centred in it. The page's title row starts $UNDER_HEADER under it, the first sidebar row $SIDEBAR_TOP. */
 .sidebar-col headerbar, .sidebar-peek headerbar, .scaffold-content toolbarview > .top-bar headerbar { min-height: $HEADER; padding-top: 0; padding-bottom: 0; }
 .sidebar-col headerbar > windowhandle > box, .sidebar-peek headerbar > windowhandle > box, .scaffold-content toolbarview > .top-bar headerbar > windowhandle > box { min-height: $HEADER; padding: 0 6px; }
-.scaffold-content toolbarview > .top-bar headerbar windowcontrols button { min-height: 24px; min-width: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
+.scaffold-lead windowcontrols { margin: 0 6px 0 5px; }
+.scaffold-lead windowcontrols button, .scaffold-content toolbarview > .top-bar headerbar windowcontrols button { min-height: 24px; min-width: 24px; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; }
 /* the header row's own controls: $TOP_CONTROL (the toggle, an icon button, the round +, a segmented control) */
 button.icon-btn.top, .scaffold-content toolbarview > .top-bar headerbar button.icon-btn, .scaffold-content toolbarview > .top-bar headerbar button.plus-btn, .scaffold-content toolbarview > .top-bar headerbar menubutton > button { min-width: $TOP_CONTROL; min-height: $TOP_CONTROL; }
 .scaffold-content toolbarview > .top-bar headerbar .segmented { padding: 2px; min-height: 29px; }
@@ -149,10 +150,14 @@ impl SidebarScaffold {
         // the window's top left, over whichever header bar is there. `room` is how far
         // they reach from the window's left, and 8 more: the sidebar is never narrower,
         // and with it closed the content's header bar keeps that clear (`content_reserve`).
+        // The desktop may keep the window's buttons on the left: they come first then, the
+        // toggle 14 after them, and the header button joins the page's actions, as on the Mac (`place`).
+        let controls = gtk::WindowControls::builder().side(gtk::PackType::Start).valign(gtk::Align::Center).build();
         let toggle_btn = icon_btn("sidebar", crate::size::GLYPH, "Toggle sidebar (Ctrl+Alt+S)");
         toggle_btn.add_css_class("top");
         let header_start = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
         let lead = gtk::Box::builder().spacing(8).css_classes(["scaffold-lead"]).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(TOGGLE_X).margin_top(crate::size::TOP_INSET).build();
+        lead.append(&controls);
         lead.append(&toggle_btn);
         lead.append(&header_start);
         let room = Rc::new(Cell::new(TOGGLE_X + crate::size::TOP_CONTROL + 8));
@@ -184,7 +189,9 @@ impl SidebarScaffold {
         start_line.append(&start);
         let content_header = adw::HeaderBar::builder().show_start_title_buttons(false).title_widget(&center).build();
         content_header.pack_start(&start_line);
-        content_header.pack_end(&end);
+        let end_line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        end_line.append(&end);
+        content_header.pack_end(&end_line);
         let view = adw::ToolbarView::new();
         view.add_top_bar(&content_header);
         view.set_content(Some(content));
@@ -253,13 +260,39 @@ impl SidebarScaffold {
                 dim.set_visible(show_peek);
             })
         };
-        // The header button (Update) comes and goes.
+        // The window's buttons on the left, on the right or on both sides, as the desktop has them.
+        let place: Rc<dyn Fn()> = {
+            let (controls, lead, header_start, end_line) = (controls.clone(), lead.clone(), header_start.clone(), end_line.clone());
+            Rc::new(move || {
+                let left = !controls.is_empty();
+                let layout = controls.settings().gtk_decoration_layout().unwrap_or_default();
+                let right = layout.split_once(':').is_some_and(|(_, r)| r.split(',').any(|b| matches!(b.trim(), "minimize" | "maximize" | "close")));
+                controls.set_visible(left);
+                // With buttons on both sides there is no room for it by the page's actions.
+                let home = if left && !right { &end_line } else { &lead };
+                if header_start.parent().as_ref() != Some(home.upcast_ref()) {
+                    if let Some(p) = header_start.parent().and_downcast::<gtk::Box>() {
+                        p.remove(&header_start);
+                    }
+                    if home == &end_line { home.prepend(&header_start) } else { home.append(&header_start) }
+                }
+                // None on the right: the actions are as far from the window's edge as from its top.
+                end_line.set_margin_end(if right { 0 } else { TOGGLE_X - HEAD_PAD });
+            })
+        };
+        place();
+        let p = place.clone();
+        controls.connect_empty_notify(move |_| p());
+        controls.settings().connect_gtk_decoration_layout_notify(move |_| place());
+        // The header button (Update) and the window's buttons come and go.
         {
-            let (header_start, room, apply) = (header_start.clone(), room.clone(), apply.clone());
+            let (lead, header_start, end, room, apply) = (lead.clone(), header_start.clone(), end.clone(), room.clone(), apply.clone());
             root.add_tick_callback(move |_, _| {
-                let extra = if header_start.is_visible() && header_start.first_child().is_some_and(|c| c.is_visible()) { header_start.width() + 8 } else { 0 };
-                let r = TOGGLE_X + crate::size::TOP_CONTROL + extra + 8;
-                if room.replace(r) != r {
+                header_start.set_visible(header_start.first_child().is_some_and(|c| c.get_visible()));
+                let by_actions = header_start.parent().as_ref() != Some(lead.upcast_ref()) && end.width() > 0;
+                header_start.set_margin_end(if by_actions { 6 } else { 0 });
+                let r = TOGGLE_X + lead.width() + 8;
+                if lead.width() > 0 && room.replace(r) != r {
                     apply();
                 }
                 glib::ControlFlow::Continue

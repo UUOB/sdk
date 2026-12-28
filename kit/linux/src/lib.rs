@@ -151,6 +151,11 @@ pub fn tokens(css: &str) -> String {
 /// The calendar colours, in the order things take them.
 pub const COLORS: [&str; 8] = ["blue", "red", "orange", "yellow", "green", "teal", "purple", "pink"];
 
+/// The priority of the kit's styles, and of an app's own: over the user's
+/// `~/.config/gtk-4.0/gtk.css`. A compact desktop sets sizes there for every
+/// button, row and header bar; half of them over ours made the spacing uneven.
+pub const PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_USER + 1;
+
 /// The styles the kit's widgets use; call once. Also gives Libadwaita UUOB's
 /// own colours (ui/tokens.css), light and dark, and the web version's
 /// building blocks as classes: `btn` (`primary`, `danger`, `ghost`, `lg`, `sm`),
@@ -172,10 +177,10 @@ pub fn style() {
         colors.push_str(&format!(".uuob-text-{name} {{ color: @uuob_{name}_text; }} .tag.tag-{name} {{ color: @uuob_{name}_text; background: alpha(@uuob_{name}, 0.1); }}\n"));
     }
     base.load_from_string(&tokens(&format!("{}{colors}{}{}", css_text(), WEB_CSS, scaffold::CSS)));
-    gtk::style_context_add_provider_for_display(&display, &base, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    gtk::style_context_add_provider_for_display(&display, &base, PRIORITY);
     // The palette follows light and dark mode, and the look the user chose.
     let palette = gtk::CssProvider::new();
-    gtk::style_context_add_provider_for_display(&display, &palette, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    gtk::style_context_add_provider_for_display(&display, &palette, PRIORITY);
     PALETTE.with(|p| *p.borrow_mut() = Some(palette));
     adw::StyleManager::default().connect_dark_notify(|_| load_palette());
     set_appearance(&APPEARANCE.with(|a| a.borrow().clone()));
@@ -223,6 +228,7 @@ pub fn appearance() -> String {
 }
 
 const LIGHT: &str = "
+@define-color card_fg_color rgba(0,0,6,0.8); @define-color popover_fg_color rgba(0,0,6,0.8); @define-color dialog_fg_color rgba(0,0,6,0.8);
 @define-color window_bg_color #f5f5f7; @define-color window_fg_color #1d1d1f;
 @define-color view_bg_color #ffffff; @define-color view_fg_color #1d1d1f;
 @define-color card_bg_color #ffffff; @define-color headerbar_bg_color #f5f5f7; @define-color headerbar_fg_color #1d1d1f;
@@ -240,6 +246,7 @@ const LIGHT: &str = "
 
 // Dark: a soft grey, and text a little less bright, so it is gentler on the eyes.
 const DARK: &str = "
+@define-color card_fg_color #ffffff; @define-color popover_fg_color #ffffff; @define-color dialog_fg_color #ffffff;
 @define-color window_bg_color #1c1c1e; @define-color window_fg_color #e8e8eb;
 @define-color view_bg_color #252528; @define-color view_fg_color #e8e8eb;
 @define-color card_bg_color #2b2b2e; @define-color headerbar_bg_color #1c1c1e; @define-color headerbar_fg_color #e8e8eb;
@@ -257,6 +264,7 @@ const DARK: &str = "
 
 // OLED: true black, with near-black cards.
 const OLED: &str = "
+@define-color card_fg_color #ffffff; @define-color popover_fg_color #ffffff; @define-color dialog_fg_color #ffffff;
 @define-color window_bg_color #000000; @define-color window_fg_color #f5f5f7;
 @define-color view_bg_color #0c0c0e; @define-color view_fg_color #f5f5f7;
 @define-color card_bg_color #111113; @define-color headerbar_bg_color #000000; @define-color headerbar_fg_color #f5f5f7;
@@ -274,6 +282,25 @@ const OLED: &str = "
 
 /// The web version's elements (ui/tokens.css), as GTK classes.
 const WEB_CSS: &str = "
+/* The parts of GTK the kit leaves as Libadwaita draws them, at Libadwaita's own sizes: the user's gtk.css
+   often sets others for every one of them, and these are drawn next to ours (see PRIORITY). */
+headerbar { min-height: 47px; padding: 0; }
+headerbar > windowhandle > box { min-height: 0; padding: 6px 7px; }
+headerbar button, headerbar entry { margin: 0; }
+windowcontrols > button { min-width: 24px; min-height: 24px; padding: 5px; }
+dialog { padding: 0; border-radius: 0; }
+popover > contents { padding: 8px; border-radius: 15px; }
+popover.emoji-picker > contents { padding: 0; }
+popover.emoji-completion > contents { padding: 6px 6px 4px; }
+.solid-csd popover > contents { border-radius: 0; }
+list.boxed-list > row:not(.expander) { min-height: 0; padding: 2px; }
+entry { min-height: 34px; padding: 0 9px; border-radius: 9px; }
+calendar > header > button { min-height: 24px; padding: 5px; border-radius: 0; }
+spinbutton:not(.vertical) > button { min-height: 16px; min-width: 22px; padding: 0 5px; border-radius: 0; }
+spinbutton:not(.vertical) > button:last-child { border-radius: 0 9px 9px 0; }
+/* a button that stays as Libadwaita draws it, in a menu or a sheet */
+button.plain { min-height: 24px; padding: 5px 10px; border-radius: 9px; }
+button.plain.text-button { padding: 5px 17px; }
 window, .background { font-size: $TEXT; }
 .large-title { font-size: $TITLE; font-weight: 700; letter-spacing: -0.75px; }
 .section-label { font-size: $SECONDARY; font-weight: 600; color: @uuob_text3; letter-spacing: 0.4px; }
@@ -331,7 +358,7 @@ entry.field.field-title, entry.field.field-title:focus-within { font-size: $SHEE
 .section-head.first { margin-top: 0; }
 /* Toast: 14 medium, 18 by 10, a capsule with a line and a shadow, 24 from the bottom. */
 toast { background: @dialog_bg_color; color: @window_fg_color; border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 999px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 10px 10px 10px 18px; margin: 24px; font-size: $TEXT; font-weight: 500; }
-toast > button.circular { background: none; color: @uuob_text3; min-width: 24px; min-height: 24px; margin: -4px 0; }
+toast > button.circular { background: none; color: @uuob_text3; min-width: 24px; min-height: 24px; margin: -4px 0; padding: 0; border-radius: 999px; }
 toast .toast-warning { color: @warning_color; }
 /* The switch: 44 by 26 in all (it fits a 32 row), green when on, a round knob of 22. (GTK gives
    the knob half the width, 20; the margin on the side away from the edge lets it reach 22.) */
